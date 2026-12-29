@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed } from '@angular/core';
+import { Component, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 import { GameStateService } from '../../../core/services/game-state.service';
 import { NpcDecisionsComponent } from './npc-decisions/npc-decisions.component';
 import { DiceRollsComponent } from './dice-rolls/dice-rolls.component';
@@ -8,6 +8,7 @@ import { ArbiterResolutionComponent } from './arbiter-resolution/arbiter-resolut
   selector: 'ng-debug-panel',
   standalone: true,
   imports: [NpcDecisionsComponent, DiceRollsComponent, ArbiterResolutionComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './debug-panel.component.html',
   styleUrl: './debug-panel.component.scss'
 })

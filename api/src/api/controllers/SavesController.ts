@@ -2,16 +2,7 @@ import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { SessionRepository } from '../../infrastructure/persistence/SessionRepository.js';
 import { CheckpointRepository } from '../../infrastructure/persistence/CheckpointRepository.js';
 import type { ILogger } from '../../domain/ports.js';
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
+import { nullLogger } from '../../domain/NullLogger.js';
 
 /** Partidas salvas / checkpoints — tela "Continuar" e histórico da campanha (front: new-game, history). */
 export class SavesController {
@@ -22,7 +13,7 @@ export class SavesController {
     private readonly sessionRepo: SessionRepository,
     logger?: ILogger,
   ) {
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   public async listSaves(

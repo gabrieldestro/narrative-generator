@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { CharacterService } from '../CharacterService.js';
 import { LlmService } from '../../shared/LlmService.js';
-import type { Character, GameState, CpuAgentDecision } from '../../../domain/types.js';
+import type { Character, GameState } from '../../../domain/types.js';
 
 function makeChar(overrides: Partial<Character> = {}): Character {
   return {
@@ -181,7 +181,7 @@ describe('CharacterService', () => {
       expect(char.scratchpad).toHaveLength(1);
     });
 
-    it('usa a ação passada (doc 27, Fase 1) em vez de "(ação desconhecida)"', () => {
+    it('usa a ação passada pelo chamador em vez de "(ação desconhecida)"', () => {
       const char = makeChar({ currentObjective: 'Abrir a porta' });
       const resolution = 'Elara tentou abrir a porta -> Sucesso porque a porta estava destrancada.';
       service.recordArbiterResult(char, 3, resolution, 'abrir a porta com a chave');

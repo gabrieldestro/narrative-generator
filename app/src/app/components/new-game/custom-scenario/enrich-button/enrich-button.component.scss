@@ -9,13 +9,9 @@
   width: 36px;
   height: 36px;
   line-height: 36px;
-  color: #b388ff;
-
-  ::ng-deep .mat-progress-spinner circle {
-    stroke: #b388ff;
-  }
+  color: var(--enrich-accent);
 }
 
 .enrich-btn--summarize {
-  color: #80cbc4;
+  color: var(--summarize-accent);
 }

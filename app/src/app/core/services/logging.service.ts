@@ -1,4 +1,4 @@
-import { Injectable, Optional, Inject, InjectionToken, inject } from '@angular/core';
+import { Injectable, InjectionToken, inject } from '@angular/core';
 import { GameStateService } from './game-state.service';
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
@@ -46,9 +46,7 @@ export class LoggingService {
     return this.gameStateLazy.sessionId();
   }
 
-  constructor(@Optional() @Inject(LOG_LEVEL_TOKEN) private level: LogLevel | null = null) {
-    this.level = level ?? 'debug';
-  }
+  private readonly level: LogLevel = inject(LOG_LEVEL_TOKEN, { optional: true }) ?? 'debug';
 
   debug(msg: string, context?: Record<string, unknown>): void {
     this.log('debug', msg, context);

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { ExtractorBase } from '../../extractors/ExtractorBase.js';
 import type { GameState } from '../../../../domain/types.js';
 
-// Extrator concreto mínimo só para testar a base (Fase 0).
+// Extrator concreto mínimo só para testar a classe base.
 class InventoryProbe extends ExtractorBase<{ grab: { who: string; item: string }[] }> {
   readonly formatSpec = '{"grab":[{"who":"Nome","item":"Item"}]}';
   hasSignal(narration: string): boolean {
@@ -31,7 +31,7 @@ function makeState(): GameState {
   };
 }
 
-// Doc 27, Fase 0 — esqueleto compartilhado, sem LLM.
+// Esqueleto compartilhado dos extratores, testado sem LLM.
 describe('ExtractorBase', () => {
   it('hasSignal detecta menção de inventário', () => {
     const ex = new InventoryProbe();
@@ -56,7 +56,7 @@ describe('ExtractorBase', () => {
       .bind(ex);
     expect(check('Chave de Bronze', 'ela pega a CHAVE DE BRONZE enferrujada')).toBe(true);
     expect(check('Chave de Bronze', 'conversam sobre o tempo')).toBe(false);
-    // Fase 2: cada extrator concreto testa `hasSignal()==false` → LLM nunca chamado (assert no mock).
+    // Cada extrator concreto testa `hasSignal()==false` → LLM nunca chamado (assert no mock).
   });
 
   it('conhece nomes e locais do estado', () => {

@@ -1,83 +1,141 @@
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
+import { ChatOpenAI } from '@langchain/openai';
+import type { ILogger } from '../../domain/ports.js';
+import { nullLogger } from '../../domain/NullLogger.js';
 
 export interface LlmConnectionOptions {
   apiUrl?: string | undefined;
   model?: string | undefined;
   apiToken?: string | undefined;
+  temperature?: number | undefined;
+}
+
+export interface LlmConnectionConfig {
+  apiUrl: string;
+  model: string;
+  apiToken: string;
+  temperature: number;
+}
+
+export type LlmModelFactory = (config: LlmConnectionConfig) => BaseChatModel;
+
+export function getDefaultLlmConnection(): LlmConnectionConfig {
+  return {
+    apiUrl: (process.env.OPENAI_API_BASE || 'http://localhost:1234/v1').trim().replace(/\/+$/, ''),
+    model: (process.env.OPENAI_API_MODEL || 'gemma-4b').trim(),
+    apiToken: process.env.OPENAI_API_KEY || 'lm-studio',
+    temperature: 0.7,
+  };
+}
+
+export function resolveLlmConnection(
+  opts?: LlmConnectionOptions,
+  defaults: LlmConnectionConfig = getDefaultLlmConnection(),
+): LlmConnectionConfig {
+  const apiUrl =
+    typeof opts?.apiUrl === 'string' && opts.apiUrl.trim().length > 0
+      ? opts.apiUrl.trim().replace(/\/+$/, '')
+      : defaults.apiUrl;
+  const model =
+    typeof opts?.model === 'string' && opts.model.trim().length > 0
+      ? opts.model.trim()
+      : defaults.model;
+  const apiToken =
+    typeof opts?.apiToken === 'string' && opts.apiToken.length > 0
+      ? opts.apiToken
+      : defaults.apiToken;
+  const temperature =
+    typeof opts?.temperature === 'number' && Number.isFinite(opts.temperature)
+      ? opts.temperature
+      : defaults.temperature;
+
+  return { apiUrl, model, apiToken, temperature };
 }
 
 /**
- * Aplica a conexão LLM (URL/modelo/token vindos da tela de configurações)
- * no `ChatOpenAI` compartilhado, por mutação in-place.
- *
- * Por que mutação e não recriação: todos os agentes (`LlmClient`,
- * `SelfHealingService`, narrador, extratores…) guardam a mesma referência
- * do modelo construída no boot (`server.ts`). Recriar quebraria essas
- * referências; mutar `model/apiKey/clientConfig` preserva e vale para as
- * próximas chamadas (`client` OpenAI é lazy + `clientConfig` é lido por
- * chamada em `@langchain/openai@1.5`).
- *
- * Limitação conhecida: global do servidor — o último request vence para
- * todas as sessões (sem isolamento por campanha).
+ * Instancia um `ChatOpenAI` imutável a partir das configurações de conexão.
+ * Evita mutação in-place de propriedades internas do SDK.
  */
-export function applyLlmConnection(
-  llmModel: BaseChatModel,
-  opts: LlmConnectionOptions,
-  logger?: { info: (msg: string, meta?: unknown) => void },
-): boolean {
-  const target = llmModel as unknown as Record<string, unknown>;
-  let changed = false;
+export function createChatModel(
+  opts?: LlmConnectionOptions,
+  defaults?: LlmConnectionConfig,
+): ChatOpenAI {
+  const cfg = resolveLlmConnection(opts, defaults);
+  return new ChatOpenAI({
+    temperature: cfg.temperature,
+    model: cfg.model,
+    apiKey: cfg.apiToken,
+    configuration: {
+      baseURL: cfg.apiUrl,
+    },
+  });
+}
 
-  if (typeof opts.model === 'string' && opts.model.trim().length > 0) {
-    const nextModel = opts.model.trim();
-    if (target['model'] !== nextModel) {
-      target['model'] = nextModel;
-      changed = true;
-    }
+export interface LlmModelPoolOptions {
+  maxEntries?: number;
+  factory?: LlmModelFactory;
+  logger?: ILogger;
+}
+
+/**
+ * Pool LRU de instâncias imutáveis de `BaseChatModel` indexadas por
+ * `(apiUrl, model, apiToken, temperature)`. Garante isolamento completo entre
+ * campanhas sem vazar memória nem mutar conexões compartilhadas.
+ */
+export class LlmModelPool {
+  private readonly cache = new Map<string, BaseChatModel>();
+  private readonly defaults: LlmConnectionConfig;
+  private readonly maxEntries: number;
+  private readonly factory: LlmModelFactory;
+  private readonly logger: ILogger;
+
+  constructor(defaults?: Partial<LlmConnectionConfig>, options: LlmModelPoolOptions = {}) {
+    const envDefaults = getDefaultLlmConnection();
+    this.defaults = {
+      apiUrl: defaults?.apiUrl?.trim().replace(/\/+$/, '') || envDefaults.apiUrl,
+      model: defaults?.model?.trim() || envDefaults.model,
+      apiToken: defaults?.apiToken || envDefaults.apiToken,
+      temperature: defaults?.temperature ?? envDefaults.temperature,
+    };
+    this.maxEntries = Math.max(1, options.maxEntries ?? 32);
+    this.factory = options.factory ?? ((cfg) => createChatModel(cfg, this.defaults));
+    this.logger = options.logger ?? nullLogger;
   }
 
-  if (typeof opts.apiToken === 'string' && opts.apiToken.length > 0) {
-    if (target['apiKey'] !== opts.apiToken) {
-      target['apiKey'] = opts.apiToken;
-      changed = true;
-    }
-    const clientConfig = target['clientConfig'] as Record<string, unknown> | undefined;
-    if (clientConfig && clientConfig['apiKey'] !== opts.apiToken) {
-      clientConfig['apiKey'] = opts.apiToken;
-      changed = true;
-    }
-  }
+  get(opts?: LlmConnectionOptions): BaseChatModel {
+    const cfg = resolveLlmConnection(opts, this.defaults);
+    const key = `${cfg.apiUrl}\0${cfg.model}\0${cfg.apiToken}\0${cfg.temperature}`;
 
-  if (typeof opts.apiUrl === 'string' && opts.apiUrl.trim().length > 0) {
-    const nextUrl = opts.apiUrl.trim().replace(/\/+$/, '');
-    const clientConfig = target['clientConfig'] as Record<string, unknown> | undefined;
-    if (clientConfig) {
-      if (clientConfig['baseURL'] !== nextUrl) {
-        clientConfig['baseURL'] = nextUrl;
-        changed = true;
-      }
-    } else if ((target['configuration'] as Record<string, unknown> | undefined)?.['baseURL'] !== nextUrl) {
-      const configuration = target['configuration'] as Record<string, unknown> | undefined;
-      if (configuration) {
-        configuration['baseURL'] = nextUrl;
-        changed = true;
-      }
+    const existing = this.cache.get(key);
+    if (existing) {
+      this.cache.delete(key);
+      this.cache.set(key, existing);
+      return existing;
     }
-    // Se o client OpenAI já foi materializado, atualiza também para não
-    // manter a URL antiga em chamadas subsequentes.
-    const client = target['client'] as Record<string, unknown> | undefined;
-    if (client && typeof client['baseURL'] === 'string' && client['baseURL'] !== nextUrl) {
-      client['baseURL'] = nextUrl;
-      changed = true;
-    }
-  }
 
-  if (changed) {
-    logger?.info('[LLM] conexão atualizada via settings', {
-      model: opts.model,
-      apiUrl: opts.apiUrl,
-      hasToken: typeof opts.apiToken === 'string' && opts.apiToken.length > 0,
+    const created = this.factory(cfg);
+    this.cache.set(key, created);
+    this.logger.info('[LLM] nova instância de modelo criada no pool', {
+      model: cfg.model,
+      apiUrl: cfg.apiUrl,
+      hasToken: cfg.apiToken.length > 0,
+      poolSize: this.cache.size,
     });
+
+    while (this.cache.size > this.maxEntries) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.cache.delete(oldestKey);
+    }
+
+    return created;
   }
-  return changed;
+
+  get size(): number {
+    return this.cache.size;
+  }
+
+  clear(): void {
+    this.cache.clear();
+  }
 }

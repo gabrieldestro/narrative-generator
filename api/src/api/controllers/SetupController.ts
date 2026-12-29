@@ -6,20 +6,11 @@ import type { WorldTemplateRepository } from '../../infrastructure/persistence/W
 import type { SessionFactory } from '../../application/session/SessionFactory.js';
 import type { GameService } from '../../application/session/GameService.js';
 import type { LlmService } from '../../application/shared/LlmService.js';
-import type { WorldService } from '../../application/world/WorldService.js';
+import { WorldService } from '../../application/world/WorldService.js';
 import type { SessionRepository } from '../../infrastructure/persistence/SessionRepository.js';
 import type { CheckpointService } from '../../application/session/CheckpointService.js';
 import type { ILogger } from '../../domain/ports.js';
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
+import { nullLogger } from '../../domain/NullLogger.js';
 
 export interface CreateGameRequestBody {
   mode: 'template' | 'custom';
@@ -43,7 +34,7 @@ export class SetupController {
     private readonly checkpoints: CheckpointService,
     logger?: ILogger,
   ) {
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   public async listWorlds(_req: FastifyRequest, reply: FastifyReply): Promise<void> {
@@ -72,14 +63,10 @@ export class SetupController {
   ): Promise<void> {
     const { mode, templateName, customPrompt, world, settings } = req.body;
     let state: GameState;
-    let title = '';
+    let title: string;
     // Cenário custom estruturado: o grafo enviado pelo usuário é autoritativo.
-    // Não rodar extração automática sobre a narrativa de abertura (Item 2).
+    // Não rodar extração automática sobre a narrativa de abertura.
     let preserveGraph = false;
-
-    // F2: settings aplicados no escopo da campanha após a criação do
-    // sessionId (= rootId) — nunca no global. A narrativa inicial e a
-    // extração não leem settings, então a ordem é preservada.
 
     if (mode === 'template' && templateName) {
       const templates = await this.worldRepo.listAll();
@@ -110,8 +97,17 @@ export class SetupController {
       });
     }
 
-    // Gera a narrativa inicial via LLM (só texto de abertura — não muta o estado)
-    const initialNarrative = await this.llmService.generateInitialNarrative(state);
+    const sessionId = randomUUID();
+    if (settings) {
+      this.gameService.updateSettings(sessionId, settings);
+    }
+    const scopedLlm = this.gameService.getScopedLlmService(sessionId) ?? this.llmService;
+    const scopedWorld = scopedLlm === this.llmService
+      ? this.worldService
+      : new WorldService(scopedLlm, this.logger);
+
+    // Gera a narrativa inicial usando o modelo LLM configurado para a campanha
+    const initialNarrative = await scopedLlm.generateInitialNarrative(state);
     state.history.push(`Narrativa Inicial: ${initialNarrative}`);
 
     if (preserveGraph) {
@@ -122,20 +118,15 @@ export class SetupController {
       this.logger.info('Grafo custom preservado — extração automática pulada', { title });
     } else {
       // Extrai localizações da narrativa inicial para o mapa
-      const stateWithUpdates = await this.worldService.applyAutomaticStateUpdates(state, initialNarrative);
+      const stateWithUpdates = await scopedWorld.applyAutomaticStateUpdates(state, initialNarrative);
       if (stateWithUpdates.locations !== undefined) {
         state.locations = stateWithUpdates.locations;
       }
       state.characters = stateWithUpdates.characters;
     }
 
-    const sessionId = randomUUID();
     this.sessionRepo.saveSession(sessionId, state);
     await this.checkpoints.persistCheckpoint(null, sessionId, state, { mode: req.body.mode, title, rootId: sessionId, branchId: 0, depth: 1 });
-    // F2: congela os settings da campanha no próprio escopo.
-    if (settings) {
-      this.gameService.updateSettings(sessionId, settings);
-    }
 
     return reply.status(201).send({
       sessionId,

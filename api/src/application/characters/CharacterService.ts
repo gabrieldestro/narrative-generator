@@ -1,21 +1,12 @@
 import type { Character, CpuAgentDecision, GameState, ScratchpadEntry, GameSettings } from '../../domain/types.js';
 import { DEFAULT_SETTINGS } from '../../domain/types.js';
 import type { IOutputWriter, ILogger } from '../../domain/ports.js';
+import { nullLogger } from '../../domain/NullLogger.js';
 import type { LlmService } from '../shared/LlmService.js';
 import {
   cpuReflectionSystemPrompt,
   cpuReflectionHumanPrompt,
 } from '../../domain/prompts/npc.js';
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
 
 export class CharacterService {
   private readonly settings: GameSettings;
@@ -27,7 +18,7 @@ export class CharacterService {
     logger?: ILogger,
   ) {
     this.settings = { ...DEFAULT_SETTINGS, ...settings };
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   async reflectAndAct(
@@ -38,7 +29,7 @@ export class CharacterService {
     reactionContext?: { actionLine: string; channel: 'saw' | 'heard' | 'stake' },
   ): Promise<CpuAgentDecision> {
     const systemPrompt = cpuReflectionSystemPrompt(state, char);
-    // Doc 27, Fase 3 (§6.4): reação carrega o canal do gate + instrução de
+    // Reação carrega o canal do gate + instrução de escopo. Defesa em profundidade:
     // escopo. Defesa em profundidade: o permitido ainda pode retornar
     // `action="ignorar"` (o gate é generoso por desenho).
     const baseHumanPrompt = cpuReflectionHumanPrompt(state, priorNpcActions);
@@ -107,7 +98,7 @@ export class CharacterService {
     const entry: ScratchpadEntry = {
       turn,
       objective,
-      // Doc 27, Fase 1: ação passada pelo chamador quando disponível
+      // Ação passada pelo chamador quando disponível
       // (antes gravava '(ação desconhecida)' por não receber a ação).
       action: action ?? char.scratchpad?.[char.scratchpad.length - 1]?.action ?? '(ação desconhecida)',
       result,

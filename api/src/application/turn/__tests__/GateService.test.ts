@@ -11,7 +11,7 @@ const BOOM: StepAction = { actor: 'Darian', text: 'explodir barril' };
 
 const WHISPER: StepAction = { actor: 'Darian', text: 'sussurrar o plano' };
 
-// Doc 27, Fase 3 — árbitro de percepção (§6.5).
+// Árbitro de percepção: testes de permissão e canal por candidato.
 describe('GateService.gateReactions', () => {
   it('permite explosão cross-room (heard) e nega sussurro sem stake', async () => {
     const { client, resolver } = mockDeps({

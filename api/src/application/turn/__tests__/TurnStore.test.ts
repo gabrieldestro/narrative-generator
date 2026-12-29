@@ -109,4 +109,40 @@ describe('TurnStore (sem TTL)', () => {
     store.clearStarting('s1');
     store.tryMarkStarting('s1'); // liberou
   });
+
+  it('should release workingState on finish and cancel and evict closed turns by maxClosedTurns and TTL', () => {
+    const store = new TurnStore({ maxClosedTurns: 2, closedTurnTtlMs: 5_000 });
+
+    const t1 = makeTurn('t1', 's1');
+    t1.workingState = { turnNumber: 1, history: ['huge'] } as any;
+    store.begin(t1);
+    store.finish('t1');
+    expect(store.get('t1')?.workingState).toBeUndefined();
+
+    const t2 = makeTurn('t2', 's2');
+    t2.workingState = { turnNumber: 2, history: ['huge'] } as any;
+    store.begin(t2);
+    store.cancel('t2');
+    expect(store.get('t2')?.workingState).toBeUndefined();
+
+    // Open turn should never be evicted
+    store.begin(makeTurn('open-1', 's-open'));
+
+    const t3 = makeTurn('t3', 's3');
+    store.begin(t3);
+    store.finish('t3');
+
+    // maxClosedTurns=2 => oldest closed turn (t1) is evicted, open-1 stays
+    expect(store.get('t1')).toBeUndefined();
+    expect(store.get('t2')).toBeDefined();
+    expect(store.get('t3')).toBeDefined();
+    expect(store.get('open-1')).toBeDefined();
+
+    // TTL eviction removes remaining closed turns but keeps open turns
+    const evicted = store.pruneClosed(Date.now() + 10_000);
+    expect(evicted).toBe(2);
+    expect(store.get('t2')).toBeUndefined();
+    expect(store.get('t3')).toBeUndefined();
+    expect(store.get('open-1')).toBeDefined();
+  });
 });

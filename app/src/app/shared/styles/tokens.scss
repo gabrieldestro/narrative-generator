@@ -13,9 +13,20 @@ $text-muted:     #a6adc8; // Descriptions and low emphasis
 $text-inverse:   #08080f; // Dark contrast text
 
 // Acento (dourado e brilho celeste)
-$accent:         #ffd54f; // Ethereal Gold
-$accent-hover:   #ffe082;
-$accent-muted:   #c9a84c;
+$accent:              #ffd54f; // Ethereal Gold
+$accent-hover:        #ffe082;
+$accent-muted:        #c9a84c;
+$accent-gradient-end: #ffb74d;
+$enrich-accent:       #b388ff;
+$summarize-accent:    #80cbc4;
+$surface-contrast:    #11111b;
+$text-disabled:       #595959;
+
+// Gradientes de superfície
+$card-gradient:        linear-gradient(160deg, #0e0e22 0%, #151530 100%);
+$card-gradient-alt:    linear-gradient(135deg, #121222 0%, #171730 100%);
+$card-gradient-subtle: linear-gradient(135deg, #121222 0%, #16162d 100%);
+$accent-gradient:      linear-gradient(135deg, #{$accent} 0%, #{$accent-gradient-end} 100%);
 
 // Bordas
 $border:         rgba(137, 180, 250, 0.08); // Glassmorphic borders
@@ -103,6 +114,15 @@ $transition-slow:   400ms ease;
   --accent: #{$accent};
   --accent-hover: #{$accent-hover};
   --accent-muted: #{$accent-muted};
+  --accent-gradient-end: #{$accent-gradient-end};
+  --accent-gradient: #{$accent-gradient};
+  --card-gradient: #{$card-gradient};
+  --card-gradient-alt: #{$card-gradient-alt};
+  --card-gradient-subtle: #{$card-gradient-subtle};
+  --enrich-accent: #{$enrich-accent};
+  --summarize-accent: #{$summarize-accent};
+  --surface-contrast: #{$surface-contrast};
+  --text-disabled: #{$text-disabled};
   --border: #{$border};
   --border-light: #{$border-light};
   --divider: #{$divider};

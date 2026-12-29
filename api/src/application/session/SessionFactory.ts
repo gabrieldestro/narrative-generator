@@ -237,7 +237,7 @@ export class SessionFactory {
     this.output.writeLine("4. Outro (Digite o seu próprio gênero)");
 
     const choice = await this.input.question("\nEscolha uma opção (1-4): ");
-    let style = "";
+    let style: string;
     if (choice === "1") style = "Fantasia Medieval";
     else if (choice === "2") style = "Terror de Sobrevivência";
     else if (choice === "3") style = "Ação / Sci-Fi Cyberpunk";
@@ -253,7 +253,7 @@ export class SessionFactory {
     this.output.writeLine("5. Outro (Digite o seu próprio estilo)");
 
     const toneChoice = await this.input.question("\nEscolha uma opção (1-5): ");
-    let writingStyle = "";
+    let writingStyle: string;
     if (toneChoice === "1") writingStyle = "Terror Sombrio";
     else if (toneChoice === "2") writingStyle = "Cômico / Sarcástico";
     else if (toneChoice === "3") writingStyle = "Épico / Poético";

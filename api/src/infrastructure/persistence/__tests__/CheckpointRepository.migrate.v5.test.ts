@@ -35,7 +35,7 @@ function v4Bundle(): SessionBundle {
   } as unknown as SessionBundle;
 }
 
-// Doc 27, Fase 4 — migração v4 -> v5 (memória factual).
+// Testes de migração de schema v4 -> v5 (memória factual).
 describe('CheckpointRepository.migrate v4->v5', () => {
   it('preenche factSheet vazia com defaults', () => {
     const store = new CheckpointRepository();

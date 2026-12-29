@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { GameService } from '../GameService.js';
+import { CliGameRunner } from '../../../infrastructure/console/CliGameRunner.js';
+import { AdminCommandService } from '../../admin/AdminCommandService.js';
+import { WorldService } from '../../world/WorldService.js';
 import { SessionFactory } from '../SessionFactory.js';
 import { LlmService } from '../../shared/LlmService.js';
 import { CharacterService } from '../../characters/CharacterService.js';
@@ -238,6 +241,7 @@ describe('GameService', () => {
   let mockSessionFactory: SessionFactory;
   let mockOrchestrator: ReturnType<typeof makeOrchestrator>;
   let engine: GameService;
+  let cliRunner: CliGameRunner;
 
   function makeOrchestrator(narrative = 'Cena narrada.', allowedNames: string[] = ['Elara']) {
     return {
@@ -331,7 +335,25 @@ describe('GameService', () => {
 
     mockSessionFactory = new SessionFactory(mockInput, mockOutput, mockRepo, mockLlmService);
     mockOrchestrator = makeOrchestrator();
-    engine = new GameService(mockInput, mockOutput, mockRepo, mockLlmService, mockCpuReflection, mockSessionFactory, { arbiterHistoryTurns: 0 }, undefined, undefined, undefined, mockOrchestrator as any);
+    const worldService = new WorldService(mockLlmService);
+    const adminCommandService = new AdminCommandService(worldService, mockLlmService);
+    engine = new GameService({
+      llmService: mockLlmService,
+      characterService: mockCpuReflection,
+      worldService,
+      orchestrator: mockOrchestrator as any,
+      settings: { arbiterHistoryTurns: 0 },
+      output: mockOutput,
+    });
+    cliRunner = new CliGameRunner({
+      gameService: engine,
+      input: mockInput,
+      output: mockOutput,
+      repository: mockRepo,
+      sessionFactory: mockSessionFactory,
+      llmService: mockLlmService,
+      adminCommandService,
+    });
   });
 
   it('deve carregar save e executar um turno (1 ação do jogador + 1 reação)', async () => {
@@ -342,7 +364,7 @@ describe('GameService', () => {
       .mockResolvedValueOnce('Explorar a caverna')  // ação do jogador (vez de Aric)
       .mockResolvedValueOnce('n');       // continuar? → não
 
-    await engine.start();
+    await cliRunner.start();
 
     const savedState = vi.mocked(mockRepo.save).mock.calls.find(
       (call) => (call[0] as GameState).turnNumber === 4
@@ -357,7 +379,24 @@ describe('GameService', () => {
   });
 
   it('deve limitar o histórico ao memoryWindowSize e disparar sumarização', async () => {
-    const localEngine = new GameService(mockInput, mockOutput, mockRepo, mockLlmService, mockCpuReflection, mockSessionFactory, { memoryWindowSize: 2, arbiterHistoryTurns: 0 }, undefined, undefined, undefined, makeOrchestrator() as any);
+    const localWorld = new WorldService(mockLlmService);
+    const localEngine = new GameService({
+      llmService: mockLlmService,
+      characterService: mockCpuReflection,
+      worldService: localWorld,
+      orchestrator: makeOrchestrator() as any,
+      settings: { memoryWindowSize: 2, arbiterHistoryTurns: 0 },
+      output: mockOutput,
+    });
+    const localRunner = new CliGameRunner({
+      gameService: localEngine,
+      input: mockInput,
+      output: mockOutput,
+      repository: mockRepo,
+      sessionFactory: mockSessionFactory,
+      llmService: mockLlmService,
+      adminCommandService: new AdminCommandService(localWorld, mockLlmService),
+    });
 
     const longHistory = ['Turno 1: Entrada na floresta...', 'Turno 2: Encontro com a criatura...'];
     const baseState = JSON.parse(JSON.stringify(existingState));
@@ -373,7 +412,7 @@ describe('GameService', () => {
     const summarizeSpy = vi.spyOn(mockLlmService, 'summarizeMemory').mockResolvedValue('Novo resumo consolidado.');
     const updateCtxSpy = vi.spyOn(mockLlmService, 'updateWorldContext').mockResolvedValue('Cenário atualizado.');
 
-    await localEngine.start();
+    await localRunner.start();
 
     const savedState = vi.mocked(mockRepo.save).mock.calls.find(
       (call) => (call[0] as GameState).turnNumber === 4
@@ -401,7 +440,7 @@ describe('GameService', () => {
     const observeSpy = vi.spyOn(mockLlmService, 'generateObservation')
       .mockResolvedValue('A névoa esconde sombras rastejantes.');
 
-    await engine.start();
+    await cliRunner.start();
 
     expect(observeSpy).toHaveBeenCalledTimes(1);
     const [, request, observer] = observeSpy.mock.calls[0] as [GameState, string, string];
@@ -437,7 +476,7 @@ describe('GameService', () => {
     vi.spyOn(mockLlmService, 'updateWorldContext').mockResolvedValue('A biblioteca proibida se revela diante de Aric.');
     vi.spyOn(mockLlmService, 'extractCharacterLocations').mockResolvedValue({ Aric: 'Biblioteca Proibida', Elara: 'Floresta' });
 
-    await engine.start();
+    await cliRunner.start();
 
     // A narração foi gerada a partir da declaração do jogador
     expect(narrateSpy).toHaveBeenCalledTimes(1);
@@ -504,7 +543,13 @@ describe('GameService', () => {
       ],
     };
     const npcOrchestrator = makeOrchestrator('Narração.', []);
-    const svc = new GameService(mockInput, mockOutput, mockRepo, mockLlmService, mockCpuReflection, mockSessionFactory, { arbiterHistoryTurns: 0 }, undefined, undefined, undefined, npcOrchestrator as any);
+    const svc = new GameService({
+      llmService: mockLlmService,
+      characterService: mockCpuReflection,
+      orchestrator: npcOrchestrator as any,
+      settings: { arbiterHistoryTurns: 0 },
+      output: mockOutput,
+    });
 
     // Sem ação do jogador e com jogador na vez ⇒ 409 AWAITING_PLAYER.
     await expect(svc.beginTurn('rot', zeJoao, null)).rejects.toMatchObject({ code: 'AWAITING_PLAYER' });
@@ -542,7 +587,13 @@ describe('GameService', () => {
 
   it('react sem pendências → OUT_OF_ORDER', async () => {
     const npcOrchestrator = makeOrchestrator('Narração.', []);
-    const svc = new GameService(mockInput, mockOutput, mockRepo, mockLlmService, mockCpuReflection, mockSessionFactory, { arbiterHistoryTurns: 0 }, undefined, undefined, undefined, npcOrchestrator as any);
+    const svc = new GameService({
+      llmService: mockLlmService,
+      characterService: mockCpuReflection,
+      orchestrator: npcOrchestrator as any,
+      settings: { arbiterHistoryTurns: 0 },
+      output: mockOutput,
+    });
     const state = JSON.parse(JSON.stringify(existingState));
     const started = await svc.beginTurn('sess-nr', state, { charName: 'Aric', text: 'Abrir a porta' });
     expect(started.reactionsPending).toBe(0);
@@ -550,7 +601,12 @@ describe('GameService', () => {
   });
 
   it('sem orquestrador: beginTurn lança erro', async () => {
-    const noOrchestratorEngine = new GameService(mockInput, mockOutput, mockRepo, mockLlmService, mockCpuReflection, mockSessionFactory, { arbiterHistoryTurns: 0 });
+    const noOrchestratorEngine = new GameService({
+      llmService: mockLlmService,
+      characterService: mockCpuReflection,
+      settings: { arbiterHistoryTurns: 0 },
+      output: mockOutput,
+    });
     const state = JSON.parse(JSON.stringify(existingState));
 
     await expect(noOrchestratorEngine.beginTurn('s', state, { charName: 'Aric', text: 'Abrir a porta' })).rejects.toThrow('TurnService não injetado');
@@ -580,7 +636,7 @@ describe('GameService', () => {
     vi.spyOn(mockLlmService, 'generatePlayerCharacter').mockResolvedValue(['Guerreiro.', 'Bravo.']);
     vi.spyOn(mockLlmService, 'generateInitialNarrative').mockResolvedValue('A névoa se dissipa...');
 
-    await engine.start();
+    await cliRunner.start();
 
     expect(mockRepo.save).toHaveBeenCalled();
     const savedState = vi.mocked(mockRepo.save).mock.calls.find(

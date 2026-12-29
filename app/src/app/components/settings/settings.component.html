@@ -111,7 +111,14 @@
         <mat-form-field appearance="outline" class="settings-form-field">
           <input matInput type="password" [ngModel]="draft.apiToken" (ngModelChange)="update('apiToken', $event)" placeholder="Token de autenticação">
         </mat-form-field>
-        <p class="settings-field__hint">Requerido apenas por provedores que exigem autenticação.</p>
+        <p class="settings-field__hint">Requerido apenas por provedores que exigem autenticação. Por padrão, fica apenas nesta aba (sessionStorage).</p>
+      </div>
+
+      <div class="settings-field">
+        <mat-slide-toggle class="settings-toggle" [checked]="draft.rememberApiToken" (change)="update('rememberApiToken', $event.checked)">
+          Lembrar token neste navegador
+        </mat-slide-toggle>
+        <p class="settings-field__hint">Quando ativado, o token é salvo no armazenamento local deste navegador. Use apenas em dispositivos confiáveis.</p>
       </div>
     </div>
   </section>

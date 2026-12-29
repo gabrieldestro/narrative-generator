@@ -56,7 +56,7 @@ function makeFinishTurn(turnId: string, sessionId: string): ActiveTurn {
 }
 
 /**
- * F0-b (doc 31): 2× `react` / 2× `finish` paralelos no MESMO turnId.
+ * Testes de concorrência: 2× `react` / 2× `finish` paralelos no mesmo turnId.
  * Comportamento correto (pós-F1): exatamente 1 vence, o outro recebe erro
  * determinístico — sem reator duplicado, sem duplo commit.
  * Estes testes FALHAM antes da F1 (R4/R5) e PASSAM depois (regressão).
@@ -94,11 +94,10 @@ describe('saga race (F0-b: R4/R5)', () => {
       summarizeMemory: vi.fn(async () => 'resumo'),
       updateWorldContext: vi.fn(async (ctx: string) => ctx),
     };
-    svc = new GameService(
-      undefined, undefined, undefined,
-      llmService as any, undefined, undefined,
-      {}, undefined, undefined, undefined, orchestrator as any,
-    );
+    svc = new GameService({
+      llmService: llmService as any,
+      orchestrator: orchestrator as any,
+    });
   });
 
   it('R4: 2× react paralelos com 2 reatores → cada um resolve um reator distinto', async () => {
@@ -163,17 +162,15 @@ describe('saga race (F0-b: R4/R5)', () => {
         ordered: [],
       };
     });
-    const starter = new GameService(
-      undefined, undefined, undefined,
-      { summarizeMemory: vi.fn(), updateWorldContext: vi.fn() } as any,
-      undefined, undefined, {}, undefined, undefined, undefined,
-      {
+    const starter = new GameService({
+      llmService: { summarizeMemory: vi.fn(), updateWorldContext: vi.fn() } as any,
+      orchestrator: {
         activeRoster: (s: GameState) => s.characters,
         spotlightOrder: (r: GameState['characters']) => r,
         startAction,
         updateSettings: vi.fn(),
       } as any,
-    );
+    });
     const state = makeState();
     const playerAction = { charName: 'Aric', text: 'Avanço pelo pátio.' };
 

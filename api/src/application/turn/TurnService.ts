@@ -18,22 +18,26 @@ import type {
 } from "../../domain/types.js";
 import type { NormalizedSceneDelta } from "../shared/selfHealing/JsonValidators.js";
 import type { IOutputWriter, ILogger } from "../../domain/ports.js";
+import { nullLogger } from "../../domain/NullLogger.js";
 import type { WorldService } from "../world/WorldService.js";
 import type { CharacterService } from "../characters/CharacterService.js";
 import { renderResolution } from "./ArbiterService.js";
-import { normalizeForGrounding } from "../../domain/utils/grounding.js";
+import {
+  type AllowedRuling,
+  isAllowedRuling,
+  selectActiveRoster,
+  computeSpotlightOrder,
+  selectEligibleCandidates,
+  computeStakeFlags,
+  inferActionTarget,
+  orderAllowedReactors,
+  shortDid,
+} from "./TurnRotationPolicy.js";
 
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
+export type { AllowedRuling };
+export { shortDid };
 
-/** Dependências do orquestrador — interfaces finas, nunca `LlmService` (§7.2). */
+/** Dependências do orquestrador — interfaces finas, desacopladas de `LlmService`. */
 export interface IStepArbiter {
   arbitrateStep(state: GameState, action: StepAction, reactions?: StepAction[]): Promise<StepResolution>;
   applyDiceRule(resolution: StepResolution, roll: number | undefined): StepResolution;
@@ -57,7 +61,7 @@ export interface IStepExtractor<T> {
   extract(state: GameState, narration: string, opts?: { violent?: boolean }): Promise<T>;
 }
 
-/** Cena (doc 27, Fase 4): roda 1x por turno, fim de cena. */
+/** Extrator de cena: roda 1x por turno, no fim de cena. */
 export interface ISceneExtractor {
   extract(state: GameState, sceneNarration: string): Promise<NormalizedSceneDelta>;
 }
@@ -123,13 +127,6 @@ export interface CommitTurnResult {
   trace: TurnStep;
 }
 
-/** Ruling permitida: o gate garante `allow=true` ⇒ `channel != none`. */
-export type AllowedRuling = GateRuling & { channel: Exclude<GateChannel, 'none'> };
-
-function isAllowed(r: GateRuling): r is AllowedRuling {
-  return r.allow && r.channel !== 'none';
-}
-
 /**
  * Orquestrador de ação única: 1 turno = 1 ator + reações
  * (`start/react/arbiter/narrate/finish`); `turnNumber++` 1x por turno
@@ -151,11 +148,11 @@ export class TurnService {
     private readonly cpuReflection: CharacterService,
     settings: GameSettings,
     logger?: ILogger,
-    /** Doc 27, Fase 4: cena + memória no fim do turno (ausente = turno sem cena). */
+    /** Extrator de cena e memória factual no fim do turno (ausente = turno sem cena). */
     private readonly scene?: { extractor: ISceneExtractor; memory: ISceneMemory },
   ) {
     this.settings = settings;
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   public updateSettings(settings: GameSettings): void {
@@ -167,7 +164,7 @@ export class TurnService {
 
   /** Personagens que podem agir/reagir: ativos (sem `status` = ativo). */
   activeRoster(state: GameState): Character[] {
-    return state.characters.filter((c) => !c.status || c.status === 'active');
+    return selectActiveRoster(state);
   }
 
   /**
@@ -196,7 +193,7 @@ export class TurnService {
 
     const candidates = this.eligibleCandidates(roster, actor, actionText);
     const rulings = await this.gate.gateReactions(action, actorWhere, candidates, state.turnNumber);
-    const allowed = rulings.filter(isAllowed);
+    const allowed = rulings.filter(isAllowedRuling);
     const denied = rulings.filter((r) => !r.allow);
     const ordered = this.orderReactors(state, actorWhere, allowed);
 
@@ -276,7 +273,7 @@ export class TurnService {
     const roster = this.activeRoster(state);
     const resolutionLine = this.renderResolutionLine(input.actorName, input.actionText, input.resolution);
 
-    // Vitalidade derivada do `hit` (§5): success+violent ⇒ hit piora;
+    // Vitalidade derivada do `hit`: success+violent ⇒ hit piora;
     // failure violenta ⇒ só auto-dano (ator no próprio `hit`); partial
     // violenta ⇒ hit piora (houve consequência física).
     const violentHits: string[] = [];
@@ -380,111 +377,31 @@ export class TurnService {
 
   /** Spotlight rotativo cobrindo todos os ativos: players, depois NPCs (roster). */
   spotlightOrder(roster: Character[]): Character[] {
-    const eligible = roster.filter((c) => (c.vitality ?? 'ileso') !== 'caído');
-    return [
-      ...eligible.filter((c) => c.isPlayer === true),
-      ...eligible.filter((c) => c.isPlayer !== true),
-    ];
+    return computeSpotlightOrder(roster);
   }
 
-  /** Único corte duro, sem LLM: ativo + não-caído + não é o ator (§4.3). */
+  /** Único corte determinístico sem LLM: ativo + não-caído + não é o ator. */
   eligibleCandidates(roster: Character[], actor: Character, actionText: string): GateCandidate[] {
-    const flags = this.resolveStakeFlags(actionText, actor.name, roster);
-    const out: GateCandidate[] = [];
-    for (const c of roster) {
-      if (c.name === actor.name) continue;
-      if (c.status && c.status !== 'active') continue;
-      if ((c.vitality ?? 'ileso') === 'caído') continue;
-      const flag = flags.get(c.name.toLowerCase()) ?? { isTarget: false, ownsItem: false };
-      out.push({ name: c.name, where: c.currentLocation ?? 'local desconhecido', ...flag });
-    }
-    return out;
+    return selectEligibleCandidates(roster, actor, actionText);
   }
 
-  /**
-   * Heurística de stake — armadilha (a): `reflectAndAct` retorna só
-   * `action:string`, sem `target`. Sem produtor estruturado, o orquestrador
-   * deriva `isTarget` (nome citado) e `ownsItem` (item do inventário citado).
-   */
+  /** Heurística de stake: deriva `isTarget` e `ownsItem` do texto da ação. */
   resolveStakeFlags(
     actionText: string,
     actorName: string,
     roster: Character[],
   ): Map<string, { isTarget: boolean; ownsItem: boolean }> {
-    const haystack = normalizeForGrounding(actionText);
-    const flags = new Map<string, { isTarget: boolean; ownsItem: boolean }>();
-    for (const c of roster) {
-      if (c.name.toLowerCase() === actorName.toLowerCase()) continue;
-      const nameHit = c.name.length >= 3 && haystack.includes(normalizeForGrounding(c.name));
-      let ownsHit = false;
-      for (const item of c.inventory ?? []) {
-        if (item.length >= 4 && haystack.includes(normalizeForGrounding(item))) {
-          ownsHit = true;
-          break;
-        }
-      }
-      if (nameHit || ownsHit) {
-        flags.set(c.name.toLowerCase(), { isTarget: nameHit, ownsItem: ownsHit });
-      }
-    }
-    return flags;
+    return computeStakeFlags(actionText, actorName, roster);
   }
 
   /** Primeiro nome citado (ordem do roster) — `StepAction.target`. */
   inferTarget(actionText: string, actorName: string, roster: Character[]): string | undefined {
-    const haystack = normalizeForGrounding(actionText);
-    for (const c of roster) {
-      if (c.name.toLowerCase() === actorName.toLowerCase()) continue;
-      if (c.name.length >= 3 && haystack.includes(normalizeForGrounding(c.name))) {
-        return c.name;
-      }
-    }
-    return undefined;
+    return inferActionTarget(actionText, actorName, roster);
   }
 
-  /**
-   * Ordena por stake, não filtra por local, não corta por número (§4.3):
-   * alvo > dono/guardião > mesmo local > demais. Anti-spam barato: NPC que
-   * falhou na mesma ação 2x seguidas (`events[-6]`) cai para o fim.
-   */
+  /** Ordena reatores por stake com demotion anti-spam. */
   orderReactors(state: GameState, actorWhere: string, allowed: AllowedRuling[]): AllowedRuling[] {
-    const here = actorWhere.toLowerCase();
-    const demoted = this.spamDemoted(state);
-    const tier = (r: AllowedRuling): number => {
-      // `stake` cobre alvo + dono (o gate não distingue) — mesma prioridade.
-      if (r.channel === 'stake') return 0;
-      const where = this.whereOf(state, r.who).toLowerCase();
-      if (r.channel === 'saw' || where === here) return 1;
-      return 2;
-    };
-    return [...allowed].sort((a, b) => {
-      const penaltyA = demoted.has(a.who.toLowerCase()) ? 10 : 0;
-      const penaltyB = demoted.has(b.who.toLowerCase()) ? 10 : 0;
-      return tier(a) + penaltyA - (tier(b) + penaltyB);
-    });
-  }
-
-  private spamDemoted(state: GameState): Set<string> {
-    const recent = (state.events ?? []).slice(-6);
-    const failures = new Map<string, Map<string, number>>();
-    for (const e of recent) {
-      if (e.outcome !== 'failure') continue;
-      const key = e.who.toLowerCase();
-      if (!failures.has(key)) failures.set(key, new Map());
-      const byDid = failures.get(key)!;
-      byDid.set(e.did, (byDid.get(e.did) ?? 0) + 1);
-    }
-    const demoted = new Set<string>();
-    for (const [who, byDid] of failures) {
-      for (const count of byDid.values()) {
-        if (count >= 2) { demoted.add(who); break; }
-      }
-    }
-    return demoted;
-  }
-
-  private whereOf(state: GameState, name: string): string {
-    return state.characters.find((c) => c.name === name)?.currentLocation ?? 'local desconhecido';
+    return orderAllowedReactors(state, actorWhere, allowed);
   }
 
   async resolveActorAction(
@@ -509,7 +426,7 @@ export class TurnService {
     }
   }
 
-  /** Ledger factual: a engine escreve, sem LLM (§8). `did` = verbo curto. */
+  /** Ledger factual escrito pela engine sem LLM. `did` = verbo curto. */
   private commitEvent(
     state: GameState,
     who: string,
@@ -528,10 +445,4 @@ export class TurnService {
       where,
     });
   }
-}
-
-/** Primeiras 6 palavras — fato curto, não prosa (§8: fato ≠ prosa). */
-export function shortDid(actionText: string): string {
-  const words = actionText.trim().split(/\s+/).slice(0, 6).join(' ');
-  return words.length > 0 ? words : '(ação)';
 }

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryService } from '../MemoryService.js';
 
-// Doc 27, Fase 4 — memória factual junta (§8.1).
+// Memória factual: testes de consolidação e fallback.
 describe('MemoryService.consolidateFacts', () => {
   function mockDeps(resolvedValue: unknown | null) {
     const client = { invoke: vi.fn(async (system: string, human: string) => `${system}\n${human}`.slice(0, 50)) };

@@ -1,5 +1,6 @@
 import type { ActionEvent, FactSheet } from "../../domain/types.js";
 import type { ILogger } from "../../domain/ports.js";
+import { nullLogger } from "../../domain/NullLogger.js";
 import type { LlmClient } from "../shared/LlmClient.js";
 import type { IStructuredResolver } from "../shared/StructuredResolver.js";
 import { validateFactSheet, normalizeFactSheet } from "../shared/selfHealing/JsonValidators.js";
@@ -15,18 +16,8 @@ import {
   consolidateHumanPrompt,
 } from "../../domain/prompts/memory.js";
 
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
-
 /**
- * Memória (doc 27, Fase 4 — §7.2/§8.1). Dona de `summarizeMemory` (prosa),
+ * Memória: responsável por `summarizeMemory` (prosa),
  * `consolidateFacts` (factual, replace limitado) e `updateWorldContext`.
  * Fail-safe: JSON inválido após repair ⇒ mantém `oldSheet` (nunca apaga).
  */
@@ -39,7 +30,7 @@ export class MemoryService {
     private readonly resolver: IStructuredResolver,
     appLogger?: ILogger,
   ) {
-    this.appLogger = appLogger ?? new NullLogger();
+    this.appLogger = appLogger ?? nullLogger;
   }
 
   async summarizeMemory(

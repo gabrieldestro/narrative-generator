@@ -757,4 +757,53 @@ describe('Fastify Game API', () => {
     expect(body.state.concepts.length).toBe(1);
     expect(body.state.lastSceneLocation).toBe('Taverna');
   });
+
+  it('should return 400 when sessionId or rootId contains invalid or traversal characters', async () => {
+    const res1 = await app.inject({
+      method: 'GET',
+      url: '/api/saves/..%2F.env',
+    });
+    expect(res1.statusCode).toBe(400);
+
+    const res2 = await app.inject({
+      method: 'GET',
+      url: '/api/games/bad.id/state',
+    });
+    expect(res2.statusCode).toBe(400);
+
+    const res3 = await app.inject({
+      method: 'GET',
+      url: '/api/saves/bad.root/history',
+    });
+    expect(res3.statusCode).toBe(400);
+
+    const res4 = await app.inject({
+      method: 'DELETE',
+      url: '/api/saves/campaign/..%5Csecret',
+    });
+    expect(res4.statusCode).toBe(400);
+  });
+
+  it('PUT /api/games/:sessionId/settings should validate GameSettings schema', async () => {
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/games/new',
+      payload: { mode: 'template', templateName: 'fantasia_masmorra.json' },
+    });
+    const { sessionId } = JSON.parse(createRes.payload);
+
+    const invalidRes = await app.inject({
+      method: 'PUT',
+      url: `/api/games/${sessionId}/settings`,
+      payload: { memoryWindowSize: -5, unknownKey: true },
+    });
+    expect(invalidRes.statusCode).toBe(400);
+
+    const validRes = await app.inject({
+      method: 'PUT',
+      url: `/api/games/${sessionId}/settings`,
+      payload: { godMode: true, memoryWindowSize: 10, narrationSize: 'concise' },
+    });
+    expect(validRes.statusCode).toBe(200);
+  });
 });

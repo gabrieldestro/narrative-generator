@@ -24,7 +24,7 @@ describe('EnrichService.enrichField', () => {
     expect(result).toContain('rica');
     expect(mockLlm.invokePrompts).toHaveBeenCalledTimes(1);
 
-    const [system, human, agent] = mockLlm.invokePrompts.mock.calls[0]!;
+    const [_system, human, agent] = mockLlm.invokePrompts.mock.calls[0]!;
     expect(agent).toBe('Enriquecedor');
     expect(human).toContain('Descrição de Aria');
     expect(human).toContain('Ladina');

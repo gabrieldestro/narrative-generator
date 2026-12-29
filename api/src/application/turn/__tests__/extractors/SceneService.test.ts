@@ -22,7 +22,7 @@ function mockDeps(resolvedValue: unknown | null) {
   return { client, resolver };
 }
 
-// Doc 27, Fase 4 — cena-extrator (§6.3).
+// Testes do cena-extrator.
 describe('SceneService', () => {
   it('retorna o delta normalizado (sem exigir `id`)', async () => {
     const { client, resolver } = mockDeps({

@@ -17,6 +17,7 @@ describe('JsonStateRepository', () => {
     try {
       await fs.unlink(testFileFullPath);
     } catch {
+      // ignore if file does not exist
     }
   });
 

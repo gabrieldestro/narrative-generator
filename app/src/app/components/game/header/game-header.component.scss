@@ -28,13 +28,3 @@ mat-toolbar {
   font-family: 'JetBrains Mono', 'Fira Code', monospace;
   letter-spacing: 0.02em;
 }
-
-::ng-deep .mat-mdc-icon-button {
-  color: var(--text-muted) !important;
-  transition: all 0.2s ease;
-
-  &:hover {
-    color: var(--accent) !important;
-    background: rgba(255, 213, 79, 0.06) !important;
-  }
-}

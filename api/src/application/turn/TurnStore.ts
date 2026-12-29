@@ -53,7 +53,7 @@ export interface ActiveTurn {
   denied: GateRuling[];
   reactionCursor: number;
   /**
-   * F1 (doc 31): slots reservados de forma síncrona (índice = cursor no
+   * Slots reservados de forma síncrona (índice = cursor no
    * momento do claim, antes de qualquer `await`). `null` = claim ainda não
    * resolvido. `reacted`/`ignored`/`priorLines` são reconstruídos a partir
    * daqui em ordem de slot — a ordem do array não depende da ordem de
@@ -72,8 +72,17 @@ export interface ActiveTurn {
   narration?: string | undefined;
   unexpectedEvent: boolean;
   sceneDescription?: string | undefined;
-  workingState: GameState;
+  /** Mantido apenas enquanto o turno está aberto; liberado em `finish`/`cancel`. */
+  workingState?: GameState | undefined;
   createdAt: number;
+  closedAt?: number | undefined;
+}
+
+export interface TurnStoreOptions {
+  /** Teto de turnos encerrados (`finished`/`cancelled`) mantidos para consulta de status. */
+  maxClosedTurns?: number;
+  /** TTL em ms para turnos encerrados antes da evicção. */
+  closedTurnTtlMs?: number;
 }
 
 export class TurnError extends Error {
@@ -103,19 +112,33 @@ export class TurnError extends Error {
 }
 
 /**
- * Saga de turno em memória, sem TTL (decisão explícita): turnos abertos
- * vivem até `finish`/`cancel`; turnos finalizados são mantidos para
- * `status` (sem expiração). Lock: 1 turno aberto por `sessionId`.
+ * Saga de turno em memória: turnos abertos vivem até `finish`/`cancel`
+ * (lock de 1 turno aberto por `sessionId`); turnos encerrados liberam
+ * `workingState` imediatamente e sofrem evicção por TTL e limite máximo.
  */
 export class TurnStore {
   private readonly turns = new Map<string, ActiveTurn>();
   private readonly openBySession = new Map<string, string>();
   /**
-   * F1 (doc 31, R6): sessões com `beginTurn` em voo (entre a marcação
-   * síncrona na entrada e o `turnStore.begin`). Limpo em `finally` —
-   * nunca bloqueia ou enfileira, só falha rápido com TURN_IN_PROGRESS.
+   * Sessões com `beginTurn` em voo (entre a marcação síncrona na entrada e
+   * o `turnStore.begin`). Limpo em `finally` — falha rápido com TURN_IN_PROGRESS.
    */
   private readonly starting = new Set<string>();
+  private readonly maxClosedTurns: number;
+  private readonly closedTurnTtlMs: number;
+
+  constructor(options: TurnStoreOptions = {}) {
+    this.maxClosedTurns = Math.max(0, options.maxClosedTurns ?? 200);
+    this.closedTurnTtlMs = options.closedTurnTtlMs ?? 30 * 60 * 1000;
+  }
+
+  get size(): number {
+    return this.turns.size;
+  }
+
+  getOpenSessionIds(): string[] {
+    return [...this.openBySession.keys()];
+  }
 
   begin(turn: ActiveTurn): void {
     const existingId = this.openBySession.get(turn.sessionId);
@@ -165,9 +188,13 @@ export class TurnStore {
     if (turn.status !== 'open') return turn; // idempotente: 2º finish não re-aplica
     turn.status = 'finished';
     turn.committing = false;
+    turn.closedAt = Date.now();
+    // Libera workingState completo — `status` só precisa dos metadados leves.
+    turn.workingState = undefined;
     if (this.openBySession.get(turn.sessionId) === turnId) {
       this.openBySession.delete(turn.sessionId);
     }
+    this.pruneClosed(turn.closedAt);
     return turn;
   }
 
@@ -177,15 +204,50 @@ export class TurnStore {
     if (turn.status !== 'open') return turn; // idempotente
     turn.status = 'cancelled';
     turn.committing = false;
+    turn.closedAt = Date.now();
+    turn.workingState = undefined;
     this.starting.delete(turn.sessionId);
     if (this.openBySession.get(turn.sessionId) === turnId) {
       this.openBySession.delete(turn.sessionId);
     }
+    this.pruneClosed(turn.closedAt);
     return turn;
   }
 
   /**
-   * F1 (doc 31, R4): reivindica o próximo reator de forma síncrona —
+   * Remove turnos encerrados (`finished`/`cancelled`) que expiraram por TTL
+   * ou ultrapassaram `maxClosedTurns` (mais antigos primeiro). Turnos `open`
+   * nunca são removidos por esta rotina.
+   */
+  pruneClosed(now = Date.now()): number {
+    let evicted = 0;
+    const closed: [string, number][] = [];
+
+    for (const [id, turn] of this.turns) {
+      if (turn.status === 'open') continue;
+      const closedAt = turn.closedAt ?? turn.createdAt;
+      if (now - closedAt > this.closedTurnTtlMs) {
+        this.turns.delete(id);
+        evicted++;
+      } else {
+        closed.push([id, closedAt]);
+      }
+    }
+
+    if (closed.length > this.maxClosedTurns) {
+      closed.sort((a, b) => a[1] - b[1]);
+      const excess = closed.length - this.maxClosedTurns;
+      for (let i = 0; i < excess; i++) {
+        this.turns.delete(closed[i]![0]);
+        evicted++;
+      }
+    }
+
+    return evicted;
+  }
+
+  /**
+   * Reivindica o próximo reator de forma síncrona antes de qualquer `await` —
    * ler `allowed[cursor]` + `cursor++` + `pendingReactions++` acontecem
    * antes de qualquer `await`, logo nenhum outro request intercala no meio
    * (event loop do Node). O 2º `react` concorrente já enxerga o cursor
@@ -210,7 +272,7 @@ export class TurnStore {
   }
 
   /**
-   * F1 (doc 31, R5): reivindica o commit de forma síncrona, antes dos
+   * Reivindica o commit de forma síncrona antes dos `await`s do commit —
    * `await`s de `commitTurn`/pós-processamento. O 2º `finish` concorrente
    * recebe `OUT_OF_ORDER` imediato — sem duplo commit, sem espera.
    */
@@ -233,7 +295,7 @@ export class TurnStore {
   }
 
   /**
-   * F1 (doc 31, R6): marca `beginTurn` em voo para a sessão. Chamar na
+   * Marca `beginTurn` em voo para a sessão de forma síncrona. Chamar na
    * entrada (antes dos LLMs); limpar em `finally`. O 2º `start`
    * concorrente falha rápido sem gastar chamadas LLM.
    */

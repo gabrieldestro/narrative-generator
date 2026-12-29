@@ -1,22 +1,13 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { randomUUID } from 'crypto';
-import type { PlayerActionPayload } from '../../domain/types.js';
+import type { GameSettings, PlayerActionPayload } from '../../domain/types.js';
 import type { GameService } from '../../application/session/GameService.js';
 import type { SessionRepository } from '../../infrastructure/persistence/SessionRepository.js';
 import type { CheckpointService } from '../../application/session/CheckpointService.js';
 import type { ILogger } from '../../domain/ports.js';
+import { nullLogger } from '../../domain/NullLogger.js';
 import { ActionBuilderService } from '../../application/turn/ActionBuilderService.js';
 import { TurnError } from '../../application/turn/TurnStore.js';
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
 
 /** Turno + narração (turn/observe/narrate/state) — tela de jogo (front: game, action-input, guard). */
 export class TurnController {
@@ -28,7 +19,7 @@ export class TurnController {
     private readonly checkpoints: CheckpointService,
     logger?: ILogger,
   ) {
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   /**
@@ -53,7 +44,6 @@ export class TurnController {
     const reqLog = this.logger.child({ sessionId, turnNumber: state.turnNumber });
     reqLog.info('startTurn chamado');
 
-    // F2: 1 escopo por campanha — settings do payload valem só aqui.
     const rootId = await this.checkpoints.resolveRootId(sessionId);
     if (payload.settings) {
       this.gameService.updateSettings(rootId, payload.settings);
@@ -87,7 +77,6 @@ export class TurnController {
     if (!state) {
       return reply.status(404).send({ error: `Sessão '${sessionId}' não encontrada.` });
     }
-    // F2: 1 escopo por campanha.
     const rootId = await this.checkpoints.resolveRootId(sessionId);
     if (req.body?.settings) {
       this.gameService.updateSettings(rootId, req.body.settings);
@@ -109,7 +98,6 @@ export class TurnController {
     if (!state) {
       return reply.status(404).send({ error: `Sessão '${sessionId}' não encontrada.` });
     }
-    // F2: 1 escopo por campanha.
     const rootId = await this.checkpoints.resolveRootId(sessionId);
     if (req.body?.settings) {
       this.gameService.updateSettings(rootId, req.body.settings);
@@ -131,7 +119,6 @@ export class TurnController {
     if (!state) {
       return reply.status(404).send({ error: `Sessão '${sessionId}' não encontrada.` });
     }
-    // F2: 1 escopo por campanha.
     const rootId = await this.checkpoints.resolveRootId(sessionId);
     if (req.body?.settings) {
       this.gameService.updateSettings(rootId, req.body.settings);
@@ -153,7 +140,6 @@ export class TurnController {
     if (!state) {
       return reply.status(404).send({ error: `Sessão '${sessionId}' não encontrada.` });
     }
-    // F2: 1 escopo por campanha.
     const rootId = await this.checkpoints.resolveRootId(sessionId);
     if (req.body?.settings) {
       this.gameService.updateSettings(rootId, req.body.settings);
@@ -244,7 +230,6 @@ export class TurnController {
     const reqLog = this.logger.child({ sessionId, turnNumber: state.turnNumber });
     reqLog.info('observe chamado');
 
-    // F2: 1 escopo por campanha.
     const rootId = await this.checkpoints.resolveRootId(sessionId);
     if (payload.settings) {
       this.gameService.updateSettings(rootId, payload.settings);
@@ -291,7 +276,6 @@ export class TurnController {
     const reqLog = this.logger.child({ sessionId, turnNumber: state.turnNumber });
     reqLog.info('narrate chamado');
 
-    // F2: 1 escopo por campanha.
     const rootId = await this.checkpoints.resolveRootId(sessionId);
     if (payload.settings) {
       this.gameService.updateSettings(rootId, payload.settings);
@@ -334,6 +318,29 @@ export class TurnController {
     return reply.status(200).send({
       sessionId,
       state
+    });
+  }
+
+  public async updateCampaignSettings(
+    req: FastifyRequest<{ Params: { sessionId: string }; Body: Partial<GameSettings> }>,
+    reply: FastifyReply
+  ): Promise<void> {
+    const { sessionId } = req.params;
+    const state = await this.checkpoints.resolveSession(sessionId);
+
+    if (!state) {
+      this.logger.warn('Sessão não encontrada para updateCampaignSettings', { sessionId });
+      return reply.status(404).send({ error: `Sessão '${sessionId}' não encontrada.` });
+    }
+
+    const rootId = await this.checkpoints.resolveRootId(sessionId);
+    this.gameService.updateSettings(rootId, req.body ?? {});
+    this.logger.info('Settings da campanha atualizados', { sessionId, rootId });
+
+    return reply.status(200).send({
+      sessionId,
+      rootId,
+      updated: true,
     });
   }
 }

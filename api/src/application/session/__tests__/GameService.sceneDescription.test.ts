@@ -3,8 +3,7 @@ import { GameService } from '../GameService.js';
 import { LlmService } from '../../shared/LlmService.js';
 import { CharacterService } from '../../characters/CharacterService.js';
 import type { GameState } from '../../../domain/types.js';
-import type { IUserInput, IOutputWriter } from '../../../domain/ports.js';
-import type { IStateRepository } from '../../../infrastructure/persistence/JsonStateRepository.js';
+import type { IOutputWriter } from '../../../domain/ports.js';
 
 function makeState(overrides: Partial<GameState> = {}): GameState {
   return {
@@ -21,9 +20,7 @@ function makeState(overrides: Partial<GameState> = {}): GameState {
 }
 
 function buildEngine() {
-  const mockInput: IUserInput = { question: vi.fn().mockResolvedValue(''), close: vi.fn() };
   const mockOutput: IOutputWriter = { write: vi.fn(), writeLine: vi.fn(), clear: vi.fn() };
-  const mockRepo: IStateRepository = { load: vi.fn(), save: vi.fn() };
 
   const mockLlm = {
     invoke: vi.fn().mockResolvedValue({ content: 'mock' }),
@@ -72,19 +69,13 @@ function buildEngine() {
     recordArbiterResult: vi.fn(),
   } as unknown as CharacterService;
 
-  const engine = new GameService(
-    mockInput,
-    mockOutput,
-    mockRepo,
+  const engine = new GameService({
     llmService,
-    mockCpuReflection,
-    undefined,
-    { arbiterHistoryTurns: 0, memoryWindowSize: 10 },
-    undefined,
-    undefined,
-    undefined,
-    orchestrator as any,
-  );
+    characterService: mockCpuReflection,
+    orchestrator: orchestrator as any,
+    settings: { arbiterHistoryTurns: 0, memoryWindowSize: 10 },
+    output: mockOutput,
+  });
 
   return { engine, llmService, mockLlm, mockOutput, startAction, orchestrator };
 }

@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 import { MatSelectModule } from '@angular/material/select';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import type { ActionType } from '../../../../core/models/api-payloads.model';
@@ -23,6 +23,7 @@ const ACTION_TYPES: ActionTypeOption[] = [
   selector: 'ng-action-type-selector',
   standalone: true,
   imports: [MatSelectModule, MatFormFieldModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './action-type-selector.component.html',
   styleUrl: './action-type-selector.component.scss',
 })

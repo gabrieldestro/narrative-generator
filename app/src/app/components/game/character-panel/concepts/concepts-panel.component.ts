@@ -1,9 +1,10 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import type { WorldConcept, ConceptType } from '../../../../core/models/world-concept.model';
 
 @Component({
   selector: 'ng-concepts-panel',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './concepts-panel.component.html',
   styleUrl: './concepts-panel.component.scss'
 })

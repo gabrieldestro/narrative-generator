@@ -5,17 +5,9 @@ import type { GameService } from '../../application/session/GameService.js';
 import type { SessionRepository } from '../../infrastructure/persistence/SessionRepository.js';
 import type { CheckpointService } from '../../application/session/CheckpointService.js';
 import type { ILogger } from '../../domain/ports.js';
+import { nullLogger } from '../../domain/NullLogger.js';
 import { AdminCommandService } from '../../application/admin/AdminCommandService.js';
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
+import { WorldService } from '../../application/world/WorldService.js';
 
 /** Comandos administrativos (itens, personagens, locais, conceitos, extrações) — front: admin-command-dialog. */
 export class AdminController {
@@ -28,7 +20,7 @@ export class AdminController {
     private readonly checkpoints: CheckpointService,
     logger?: ILogger,
   ) {
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   public async executeCommand(
@@ -56,11 +48,13 @@ export class AdminController {
       return reply.status(400).send({ error: "O campo 'command' é obrigatório no corpo da requisição." });
     }
 
+    const rootId = await this.checkpoints.resolveRootId(sessionId);
     if (payload.settings) {
-      // F2: 1 escopo por campanha.
-      const rootId = await this.checkpoints.resolveRootId(sessionId);
       this.GameService.updateSettings(rootId, payload.settings);
     }
+
+    const scopedLlm = this.GameService.getScopedLlmService(rootId);
+    const scopedWorld = scopedLlm ? new WorldService(scopedLlm, this.logger) : undefined;
 
     const reqLog = this.logger.child({ sessionId, command: payload.command });
     reqLog.info('executeCommand chamado');
@@ -68,7 +62,9 @@ export class AdminController {
     const result = await this.adminCommandService.execute(state, {
       command: payload.command,
       ...(payload.args !== undefined ? { args: payload.args } : {}),
-      ...(payload.fields !== undefined ? { fields: payload.fields } : {})
+      ...(payload.fields !== undefined ? { fields: payload.fields } : {}),
+      ...(scopedLlm ? { llmService: scopedLlm } : {}),
+      ...(scopedWorld ? { worldService: scopedWorld } : {}),
     });
 
     const newCheckpointId = randomUUID();

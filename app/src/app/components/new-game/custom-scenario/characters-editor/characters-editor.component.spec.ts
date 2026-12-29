@@ -1,3 +1,4 @@
+import { ChangeDetectorRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideHttpClient } from '@angular/common/http';
@@ -40,7 +41,8 @@ describe('CharactersEditorComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).not.toContain('Objetivo de longo prazo');
 
-    component.characters[0].isPlayer = false;
+    component.onPlayerChange(component.characters[0], false);
+    fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Objetivo de longo prazo');
   });

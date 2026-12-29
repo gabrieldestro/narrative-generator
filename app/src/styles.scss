@@ -79,7 +79,7 @@ body {
 
   &:disabled,
   &.mat-mdc-button-disabled {
-    color: #595959 !important;
+    color: var(--text-disabled) !important;
   }
 }
 

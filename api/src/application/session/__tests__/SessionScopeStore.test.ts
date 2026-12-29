@@ -79,4 +79,15 @@ describe('SessionScopeStore (F2)', () => {
     expect(evicted).toHaveLength(3);
     expect(store.size).toBe(0);
   });
+
+  it('should never evict protected rootIds during prune (e.g. campaigns with open turns)', () => {
+    const store = new SessionScopeStore(undefined, undefined, { ttlMs: 1000, maxScopes: 1 });
+    store.getOrCreate('active-camp');
+    store.getOrCreate('idle-camp');
+
+    const evicted = store.prune(Date.now() + 10_000, new Set(['active-camp']));
+    expect(evicted).toEqual(['idle-camp']);
+    expect(store.size).toBe(1);
+    expect(store.getOrCreate('active-camp').rootId).toBe('active-camp');
+  });
 });

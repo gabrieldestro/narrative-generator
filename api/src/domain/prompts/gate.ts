@@ -1,7 +1,7 @@
 import type { GateCandidate, StepAction } from "../types.js";
 
 /**
- * Prompts do árbitro de percepção (doc 27, Fase 3 — §6.5).
+ * Prompts do árbitro de percepção (gate de reações por canal).
  * Entrada magra de propósito: ação + roster + flags. SEM events/history/
  * factSheet/threads — o gate julga física, não segredo (anti-metagaming).
  */

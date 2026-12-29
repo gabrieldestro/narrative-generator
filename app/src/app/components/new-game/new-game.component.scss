@@ -66,7 +66,7 @@ mat-toolbar {
   }
 
   button {
-    background: linear-gradient(135deg, var(--accent) 0%, #ffb74d 100%) !important;
+    background: var(--accent-gradient) !important;
     color: var(--text-inverse) !important;
     font-family: 'Outfit', sans-serif;
     font-weight: 700;
@@ -105,7 +105,7 @@ mat-toolbar {
 }
 
 .saved-game-card {
-  background: linear-gradient(135deg, #121222 0%, #16162d 100%) !important;
+  background: var(--card-gradient-subtle) !important;
   border: 1px solid rgba(137, 180, 250, 0.08) !important;
   border-radius: 14px !important;
   // Sem ação de clique no corpo do card (só os botões Continuar/Histórico/Excluir agem).
@@ -241,7 +241,7 @@ mat-toolbar {
 }
 
 .btn-continue {
-  background: linear-gradient(135deg, var(--accent) 0%, #ffb74d 100%) !important;
+  background: var(--accent-gradient) !important;
   color: var(--text-inverse) !important;
   font-family: 'Outfit', sans-serif;
   font-weight: 700;

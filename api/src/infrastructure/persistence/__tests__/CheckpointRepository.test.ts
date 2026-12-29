@@ -213,4 +213,65 @@ describe('CheckpointRepository', () => {
     expect(migrated.schemaVersion).toBe(SAVE_SCHEMA_VERSION);
     expect((migrated as unknown as Record<string, unknown>)['campoFuturo']).toEqual({ algum: 'dado' });
   });
+
+  it('should reject path traversal and malformed checkpoint IDs on get, save, and delete', async () => {
+    const invalidIds = [
+      '../.env',
+      '..\\.env',
+      'sub/dir',
+      'sub\\dir',
+      'abc\0def',
+      '',
+      'a'.repeat(129),
+      'id with spaces',
+      'id.json',
+    ];
+
+    for (const badId of invalidIds) {
+      await expect(store.get(badId)).rejects.toThrow(/Invalid checkpoint id/i);
+      await expect(store.delete(badId)).rejects.toThrow(/Invalid checkpoint id/i);
+      await expect(store.save(makeBundle(badId))).rejects.toThrow(/Invalid checkpoint id/i);
+    }
+  });
+
+  it('should persist lightweight _index.json without GameState and rebuild if missing or corrupted', async () => {
+    await store.save(makeBundle('c1-t1', { rootId: 'camp-1', updatedAt: '2026-01-01T10:00:00.000Z' }));
+    await store.save(makeBundle('c1-t2', { rootId: 'camp-1', updatedAt: '2026-01-01T11:00:00.000Z' }));
+
+    const indexPath = path.join(tempDir, '_index.json');
+    const rawIndex = await fs.readFile(indexPath, 'utf-8');
+    const parsedIndex = JSON.parse(rawIndex) as Record<string, Record<string, unknown>>;
+    expect(Object.keys(parsedIndex).sort()).toEqual(['c1-t1', 'c1-t2']);
+    expect(parsedIndex['c1-t1']?.['state']).toBeUndefined();
+
+    // Missing index triggers self-healing rebuild on a fresh repository instance
+    await fs.unlink(indexPath);
+    const storeAfterDelete = new CheckpointRepository(tempDir);
+    const latestAfterMissing = await storeAfterDelete.listLatestPerRoot();
+    expect(latestAfterMissing).toHaveLength(1);
+    expect(latestAfterMissing[0]!.id).toBe('c1-t2');
+    expect(await fs.readFile(indexPath, 'utf-8')).toContain('c1-t2');
+
+    // Corrupted index also triggers self-healing rebuild
+    await fs.writeFile(indexPath, '{ not valid json', 'utf-8');
+    const storeAfterCorrupt = new CheckpointRepository(tempDir);
+    const historyAfterCorrupt = await storeAfterCorrupt.listByRootId('camp-1');
+    expect(historyAfterCorrupt).toHaveLength(2);
+    expect(historyAfterCorrupt[0]!.id).toBe('c1-t2');
+  });
+
+  it('should serialize concurrent save operations without corrupting _index.json', async () => {
+    const saves = Array.from({ length: 10 }, (_, i) =>
+      store.save(
+        makeBundle(`conc-${i}`, {
+          rootId: `camp-${i}`,
+          updatedAt: new Date(2026, 0, 1, 10, i).toISOString(),
+        }),
+      ),
+    );
+    await Promise.all(saves);
+
+    const latest = await store.listLatestPerRoot();
+    expect(latest).toHaveLength(10);
+  });
 });

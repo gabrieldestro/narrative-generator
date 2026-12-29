@@ -1,8 +1,19 @@
 import * as fs from 'fs/promises';
 import * as path from 'path';
+import { randomUUID } from 'crypto';
 import type { SessionBundle, SavedGameSummary } from '../../domain/types.js';
 import { SAVE_SCHEMA_VERSION } from '../../domain/types.js';
 import type { ILogger } from '../../domain/ports.js';
+import { nullLogger } from '../../domain/NullLogger.js';
+
+export const SAFE_CHECKPOINT_ID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+const INDEX_FILENAME = '_index.json';
+
+export function assertSafeCheckpointId(id: string): void {
+  if (typeof id !== 'string' || !SAFE_CHECKPOINT_ID_PATTERN.test(id)) {
+    throw new Error(`Invalid checkpoint id: '${String(id)}'`);
+  }
+}
 
 export interface PruneResult {
   deleted: number;
@@ -20,16 +31,6 @@ export interface ICheckpointRepository {
   prune(options: { keepLatest?: boolean; rootId?: string }): Promise<PruneResult>;
 }
 
-class NullSaveLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
-
 export function calculateNextBranchId(parent: SessionBundle, all: SessionBundle[]): number {
   const siblings = all.filter(b => b.parentId === parent.id);
   if (siblings.length === 0) {
@@ -39,19 +40,42 @@ export function calculateNextBranchId(parent: SessionBundle, all: SessionBundle[
   return max + 1; // novo ramo bifurcado
 }
 
+type CheckpointIndex = Record<string, SavedGameSummary>;
+
 // Repositório de checkpoints de save em disco (1 arquivo JSON por checkpoint: api/saves/<checkpointId>.json).
-// Escrita atômica (temp + rename) para não corromper o save se o processo cair no meio.
+// Escrita atômica (temp + rename) + índice leve `_index.json` para listagens O(1) sem ler GameState.
 export class CheckpointRepository implements ICheckpointRepository {
   private readonly dir: string;
   private readonly logger: ILogger;
+  private indexCache: CheckpointIndex | null = null;
+  private indexLock: Promise<void> = Promise.resolve();
 
   constructor(dir: string = path.join(process.cwd(), 'saves'), logger?: ILogger) {
     this.dir = dir;
-    this.logger = logger ?? new NullSaveLogger();
+    this.logger = logger ?? nullLogger;
+  }
+
+  private withIndexLock<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.indexLock.then(fn, fn);
+    this.indexLock = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    return next;
   }
 
   private filePath(id: string): string {
-    return path.join(this.dir, `${id}.json`);
+    assertSafeCheckpointId(id);
+    const resolvedDir = path.resolve(this.dir);
+    const target = path.resolve(resolvedDir, `${id}.json`);
+    if (!target.startsWith(resolvedDir + path.sep)) {
+      throw new Error(`Checkpoint path escapes saves directory: '${id}'`);
+    }
+    return target;
+  }
+
+  private indexPath(): string {
+    return path.join(this.dir, INDEX_FILENAME);
   }
 
   private async ensureDir(): Promise<void> {
@@ -71,13 +95,58 @@ export class CheckpointRepository implements ICheckpointRepository {
     return summary;
   }
 
+  private async writeIndex(index: CheckpointIndex): Promise<void> {
+    await this.ensureDir();
+    const finalPath = this.indexPath();
+    const tempPath = `${finalPath}.${randomUUID()}.tmp`;
+    await fs.writeFile(tempPath, JSON.stringify(index, null, 2), 'utf-8');
+    await fs.rename(tempPath, finalPath);
+    this.indexCache = index;
+  }
+
+  private async rebuildIndex(): Promise<CheckpointIndex> {
+    const bundles = await this.list();
+    const index: CheckpointIndex = {};
+    for (const bundle of bundles) {
+      index[bundle.id] = this.toSummary(bundle);
+    }
+    await this.writeIndex(index);
+    return index;
+  }
+
+  private async loadIndex(): Promise<CheckpointIndex> {
+    if (this.indexCache !== null) {
+      return this.indexCache;
+    }
+
+    await this.ensureDir();
+    try {
+      const raw = await fs.readFile(this.indexPath(), 'utf-8');
+      const parsed = JSON.parse(raw) as unknown;
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        this.indexCache = parsed as CheckpointIndex;
+        return this.indexCache;
+      }
+      this.logger.warn('Índice de saves com formato inválido; reconstruindo', { path: this.indexPath() });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+        this.logger.warn('Índice de saves corrompido ou ilegível; reconstruindo', {
+          path: this.indexPath(),
+          error: String((err as Error)?.message ?? err),
+        });
+      }
+    }
+
+    return this.rebuildIndex();
+  }
+
   public async list(): Promise<SessionBundle[]> {
     await this.ensureDir();
     const files = await fs.readdir(this.dir);
     const bundles: SessionBundle[] = [];
 
     for (const file of files) {
-      if (!file.endsWith('.json') || file.endsWith('.tmp.json')) {
+      if (!file.endsWith('.json') || file.endsWith('.tmp.json') || file === INDEX_FILENAME) {
         continue;
       }
       const bundle = await this.readBundle(path.join(this.dir, file));
@@ -89,74 +158,78 @@ export class CheckpointRepository implements ICheckpointRepository {
   }
 
   // Retorna apenas 1 checkpoint mais recente por campanha (rootId), ordenado DESC.
-  // Payload leve sem GameState.
+  // Lê apenas o índice leve `_index.json` (sem fazer parse de GameState).
   public async listLatestPerRoot(): Promise<SavedGameSummary[]> {
-    const bundles = await this.list();
-    const latestMap = new Map<string, SessionBundle>();
+    const index = await this.withIndexLock(() => this.loadIndex());
+    const latestMap = new Map<string, SavedGameSummary>();
 
-    for (const bundle of bundles) {
-      const root = bundle.rootId || bundle.id;
+    for (const summary of Object.values(index)) {
+      const root = summary.rootId || summary.id;
       const current = latestMap.get(root);
       if (!current) {
-        latestMap.set(root, bundle);
+        latestMap.set(root, summary);
       } else {
         const timeCurrent = new Date(current.updatedAt ?? current.createdAt ?? 0).getTime();
-        const timeBundle = new Date(bundle.updatedAt ?? bundle.createdAt ?? 0).getTime();
-        if (timeBundle > timeCurrent) {
-          latestMap.set(root, bundle);
+        const timeSummary = new Date(summary.updatedAt ?? summary.createdAt ?? 0).getTime();
+        if (timeSummary > timeCurrent) {
+          latestMap.set(root, summary);
         }
       }
     }
 
-    const summaries = Array.from(latestMap.values()).map(b => this.toSummary(b));
-    return this.sortByUpdatedAtDesc(summaries);
+    return this.sortByUpdatedAtDesc(Array.from(latestMap.values()));
   }
 
   // Retorna todos os checkpoints de uma campanha (rootId), ordenados DESC.
   public async listByRootId(rootId: string): Promise<SavedGameSummary[]> {
-    const bundles = await this.list();
-    const filtered = bundles.filter(b => b.rootId === rootId || b.id === rootId);
-    const summaries = filtered.map(b => this.toSummary(b));
-    return this.sortByUpdatedAtDesc(summaries);
+    const index = await this.withIndexLock(() => this.loadIndex());
+    const filtered = Object.values(index).filter(s => s.rootId === rootId || s.id === rootId);
+    return this.sortByUpdatedAtDesc(filtered);
   }
 
   public async prune(options: { keepLatest?: boolean; rootId?: string }): Promise<PruneResult> {
-    const bundles = await this.list();
-    if (bundles.length === 0) {
-      return { deleted: 0, kept: null };
-    }
+    return this.withIndexLock(async () => {
+      const index = await this.loadIndex();
+      const allSummaries = this.sortByUpdatedAtDesc(Object.values(index));
+      if (allSummaries.length === 0) {
+        return { deleted: 0, kept: null };
+      }
 
-    if (options.rootId) {
-      const rootBundles = bundles.filter(b => b.rootId === options.rootId || b.id === options.rootId);
-      if (rootBundles.length <= 1) {
-        return { deleted: 0, kept: rootBundles[0]?.id ?? null };
+      if (options.rootId) {
+        const rootSummaries = allSummaries.filter(s => s.rootId === options.rootId || s.id === options.rootId);
+        if (rootSummaries.length <= 1) {
+          return { deleted: 0, kept: rootSummaries[0]?.id ?? null };
+        }
+        const [latest, ...toDelete] = rootSummaries;
+        let deleted = 0;
+        for (const item of toDelete) {
+          await this.unlinkCheckpoint(item.id);
+          delete index[item.id];
+          deleted++;
+        }
+        await this.writeIndex(index);
+        this.logger.info('Histórico de campanha podado (prune)', { rootId: options.rootId, deleted, kept: latest!.id });
+        return { deleted, kept: latest!.id };
       }
-      // O list() já está ordenado DESC por updatedAt
-      const [latest, ...toDelete] = rootBundles;
-      let deleted = 0;
-      for (const item of toDelete) {
-        await this.delete(item.id);
-        deleted++;
-      }
-      this.logger.info('Histórico de campanha podado (prune)', { rootId: options.rootId, deleted, kept: latest!.id });
-      return { deleted, kept: latest!.id };
-    }
 
-    if (options.keepLatest) {
-      if (bundles.length <= 1) {
-        return { deleted: 0, kept: bundles[0]?.id ?? null };
+      if (options.keepLatest) {
+        if (allSummaries.length <= 1) {
+          return { deleted: 0, kept: allSummaries[0]?.id ?? null };
+        }
+        const [latest, ...toDelete] = allSummaries;
+        let deleted = 0;
+        for (const item of toDelete) {
+          await this.unlinkCheckpoint(item.id);
+          delete index[item.id];
+          deleted++;
+        }
+        await this.writeIndex(index);
+        this.logger.info('Histórico global podado (prune)', { deleted, kept: latest!.id });
+        return { deleted, kept: latest!.id };
       }
-      const [latest, ...toDelete] = bundles;
-      let deleted = 0;
-      for (const item of toDelete) {
-        await this.delete(item.id);
-        deleted++;
-      }
-      this.logger.info('Histórico global podado (prune)', { deleted, kept: latest!.id });
-      return { deleted, kept: latest!.id };
-    }
 
-    return { deleted: 0, kept: bundles[0]?.id ?? null };
+      return { deleted: 0, kept: allSummaries[0]?.id ?? null };
+    });
   }
 
   public async get(id: string): Promise<SessionBundle | null> {
@@ -167,13 +240,20 @@ export class CheckpointRepository implements ICheckpointRepository {
   public async save(bundle: SessionBundle): Promise<void> {
     await this.ensureDir();
     const finalPath = this.filePath(bundle.id);
-    const tempPath = `${finalPath}.tmp`;
+    const tempPath = `${finalPath}.${randomUUID()}.tmp`;
     const data = JSON.stringify(bundle, null, 2);
     await fs.writeFile(tempPath, data, 'utf-8');
     await fs.rename(tempPath, finalPath);
+
+    await this.withIndexLock(async () => {
+      const index = await this.loadIndex();
+      const migrated = this.migrate(bundle);
+      index[migrated.id] = this.toSummary(migrated);
+      await this.writeIndex(index);
+    });
   }
 
-  public async delete(id: string): Promise<void> {
+  private async unlinkCheckpoint(id: string): Promise<void> {
     try {
       await fs.unlink(this.filePath(id));
     } catch (error: unknown) {
@@ -184,6 +264,17 @@ export class CheckpointRepository implements ICheckpointRepository {
     }
   }
 
+  public async delete(id: string): Promise<void> {
+    await this.unlinkCheckpoint(id);
+    await this.withIndexLock(async () => {
+      const index = await this.loadIndex();
+      if (id in index) {
+        delete index[id];
+        await this.writeIndex(index);
+      }
+    });
+  }
+
   /**
    * Apaga TODOS os checkpoints de uma campanha (mesmo rootId) — usado pelo
    * "Excluir partida" da tela inicial. Sem isso, deletar só o checkpoint mais
@@ -191,14 +282,20 @@ export class CheckpointRepository implements ICheckpointRepository {
    * Retorna os ids apagados.
    */
   public async deleteByRootId(rootId: string): Promise<string[]> {
-    const bundles = await this.list();
-    const targets = bundles.filter((b) => b.rootId === rootId || b.id === rootId);
-    const deleted: string[] = [];
-    for (const bundle of targets) {
-      await this.delete(bundle.id);
-      deleted.push(bundle.id);
-    }
-    return deleted;
+    return this.withIndexLock(async () => {
+      const index = await this.loadIndex();
+      const targets = Object.values(index).filter((s) => s.rootId === rootId || s.id === rootId);
+      const deleted: string[] = [];
+      for (const summary of targets) {
+        await this.unlinkCheckpoint(summary.id);
+        delete index[summary.id];
+        deleted.push(summary.id);
+      }
+      if (deleted.length > 0) {
+        await this.writeIndex(index);
+      }
+      return deleted;
+    });
   }
 
   // Migração de versão: bundles antigos (sem schemaVersion ou v1/v2) são migrados para v5.
@@ -206,7 +303,7 @@ export class CheckpointRepository implements ICheckpointRepository {
   public migrate(bundle: SessionBundle): SessionBundle {
     const raw = bundle as any;
     let schemaVersion = raw.schemaVersion ?? 1;
-    let state = { ...bundle.state };
+    const state = { ...bundle.state };
 
     if (schemaVersion === 1) {
       if (!state.concepts) {
@@ -244,8 +341,7 @@ export class CheckpointRepository implements ICheckpointRepository {
     }
 
     if (schemaVersion === 4) {
-      // v4 -> v5 (doc 27, Fase 4): memória factual da cena.
-      // Nunca destrói: só preenche defaults quando ausentes.
+      // v4 -> v5: memória factual da cena (preenche defaults quando ausentes).
       if (state.factSheet === undefined || state.factSheet === null || typeof state.factSheet !== 'object') {
         state.factSheet = { facts: [], threads: [] };
       } else {

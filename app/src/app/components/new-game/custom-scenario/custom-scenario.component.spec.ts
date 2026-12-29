@@ -1,3 +1,4 @@
+import { ChangeDetectorRef } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideHttpClient } from '@angular/common/http';
@@ -78,8 +79,9 @@ describe('CustomScenarioComponent', () => {
     let options = Array.from(fixture.nativeElement.querySelectorAll('datalist option')) as HTMLOptionElement[];
     expect(options.some((o) => o.value === 'Taverna')).toBe(true);
 
-    // alterar o nome do lugar deve atualizar o dropdown imediatamente
-    component.locations[0].name = 'Castelo';
+    // alterar o nome do lugar (emissão imutável compatível com OnPush) deve atualizar o dropdown imediatamente
+    component.locations = [{ ...component.locations[0], name: 'Castelo' }];
+    fixture.componentRef.injector.get(ChangeDetectorRef).markForCheck();
     fixture.detectChanges();
     options = Array.from(fixture.nativeElement.querySelectorAll('datalist option')) as HTMLOptionElement[];
     expect(options.some((o) => o.value === 'Castelo')).toBe(true);

@@ -25,13 +25,14 @@ import { registerGameRoutes } from './routes/gameRoutes.js';
 import { PinoLogger } from '../infrastructure/logging/PinoLogger.js';
 import { LlmCallLogger } from '../infrastructure/logging/LlmCallLogger.js';
 import { LlmContentLogger } from '../infrastructure/logging/LlmContentLogger.js';
+import { LlmModelPool } from '../application/shared/LlmConnection.js';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
+import type { GameSettings } from '../domain/types.js';
 import type { ILogger } from '../domain/ports.js';
-
-import { ChatOpenAI } from "@langchain/openai";
 
 export interface AppOptions {
   llmModel?: BaseChatModel;
+  llmModelFactory?: (settings: GameSettings) => BaseChatModel;
   worldRepo?: WorldTemplateRepository;
   sessionRepo?: SessionRepository;
   checkpointRepo?: CheckpointRepository;
@@ -61,64 +62,65 @@ export async function buildApp(options: AppOptions = {}) {
   const sessionRepo = options.sessionRepo ?? new SessionRepository();
   const checkpointRepo = options.checkpointRepo ?? new CheckpointRepository();
 
-  // Hidrata o cache em memória a partir do disco: assim, após um restart da API,
-  // as sessões persistem e `GET /api/games/:id/state` continua respondendo.
-  const savedBundles = await checkpointRepo.list();
-  for (const bundle of savedBundles) {
-    sessionRepo.saveSession(bundle.id, bundle.state);
+  // Hidrata no cache LRU apenas o checkpoint mais recente por campanha;
+  // checkpoints históricos são resolvidos sob demanda do disco pelo CheckpointService.
+  const latestSummaries = await checkpointRepo.listLatestPerRoot();
+  let hydratedCount = 0;
+  for (const summary of latestSummaries) {
+    const bundle = await checkpointRepo.get(summary.id);
+    if (bundle) {
+      sessionRepo.saveSession(bundle.id, bundle.state);
+      hydratedCount++;
+    }
   }
-  logger.info('Saves hidratados do disco', { count: savedBundles.length });
+  logger.info('Saves hidratados do disco', { count: hydratedCount });
 
-  const llmCallLogger = new LlmCallLogger('logs/llm_calls.jsonl');
-  const llmContentLogger = new LlmContentLogger('logs/llm_content.jsonl');
+  const llmCallLogger = new LlmCallLogger('logs/llm_calls.jsonl', { logger });
+  const llmContentLogger = new LlmContentLogger('logs/llm_content.jsonl', { logger });
 
-  let llmService: LlmService;
-  let llmModel: BaseChatModel;
-  if (options.llmModel) {
-    llmModel = options.llmModel;
-    llmService = new LlmService(llmModel, {}, llmCallLogger, logger, llmContentLogger);
-  } else {
-    llmModel = new ChatOpenAI({
-      temperature: 0.7,
-      model: process.env.OPENAI_API_MODEL || "gemma-4b",
-      apiKey: process.env.OPENAI_API_KEY || "lm-studio",
-      configuration: {
-        baseURL: process.env.OPENAI_API_BASE || "http://localhost:1234/v1",
-      },
-    });
-    llmService = new LlmService(llmModel, {}, llmCallLogger, logger, llmContentLogger);
-  }
+  const modelPool = new LlmModelPool(undefined, { logger });
+  const resolveModel = (settings?: Partial<GameSettings>): BaseChatModel => {
+    if (options.llmModelFactory) {
+      return options.llmModelFactory(settings as GameSettings);
+    }
+    if (options.llmModel) {
+      return options.llmModel;
+    }
+    return modelPool.get(settings);
+  };
+
+  const llmModel = resolveModel();
+  const llmService = new LlmService(llmModel, {}, llmCallLogger, logger, llmContentLogger);
 
   const worldService = new WorldService(llmService, logger);
-  // F2 (doc 31): 1 grafo de serviços por campanha (orquestrador + llm +
-  // characters com os settings do escopo). Services seguem singletons como
-  // código; o estado por campanha vive no store, chaveado por rootId.
-  const scopeStore = new SessionScopeStore(undefined, (settings) => {
-    const scopeLlm = new LlmService(llmModel, settings, llmCallLogger, logger, llmContentLogger);
-    const scopeChars = new CharacterService(scopeLlm, settings, logger);
-    const scopeOrchestrator = buildTurnService(llmModel, worldService, scopeChars, scopeLlm, logger, llmCallLogger, llmContentLogger, settings);
-    return { orchestrator: scopeOrchestrator, llmService: scopeLlm, characterService: scopeChars };
-  });
+  // 1 grafo de serviços isolado por campanha (modelo LLM + orquestrador +
+  // llmService + characterService construídos com os settings daquele rootId).
+  const scopeStore = new SessionScopeStore(
+    undefined,
+    (settings) => {
+      const scopeModel = resolveModel(settings);
+      const scopeLlm = new LlmService(scopeModel, settings, llmCallLogger, logger, llmContentLogger);
+      const scopeWorld = new WorldService(scopeLlm, logger);
+      const scopeChars = new CharacterService(scopeLlm, settings, logger);
+      const scopeOrchestrator = buildTurnService(scopeModel, scopeWorld, scopeChars, scopeLlm, logger, llmCallLogger, llmContentLogger, settings);
+      return { orchestrator: scopeOrchestrator, llmService: scopeLlm, characterService: scopeChars };
+    },
+    { ttlMs: 60 * 60 * 1000, maxScopes: 100 },
+  );
   const adminCommandService = new AdminCommandService(worldService, llmService, logger);
   const characterService = new CharacterService(llmService, {}, logger);
   const sessionFactory = new SessionFactory(undefined, undefined, undefined, llmService, worldRepo);
   // O orquestrador recebe os agentes por DI (nunca `LlmService`).
   const orchestrator = buildTurnService(llmModel, worldService, characterService, llmService, logger, llmCallLogger, llmContentLogger);
-  const gameService = new GameService(
-    undefined,
-    undefined,
-    undefined,
+  const gameService = new GameService({
     llmService,
     characterService,
-    sessionFactory,
-    { godMode: false },
     worldService,
-    logger,
-    adminCommandService,
     orchestrator,
-    llmModel,
     scopeStore,
-  );
+    settings: { godMode: false },
+    logger,
+  });
 
   const checkpoints = new CheckpointService(checkpointRepo, sessionRepo, logger);
 
@@ -162,6 +164,25 @@ export async function buildApp(options: AppOptions = {}) {
     saves: savesController,
     admin: adminController,
     enrich: enrichController,
+  });
+
+  // Limpeza periódica de turnos encerrados e escopos inativos (.unref() não bloqueia shutdown/testes).
+  // Escopos com turno aberto ficam protegidos contra evicção para não perder settings no meio do turno.
+  const cleanupInterval = setInterval(() => {
+    const turnStore = gameService.getTurnStore();
+    const prunedTurns = turnStore.pruneClosed();
+    const protectedRootIds = new Set<string>(
+      turnStore.getOpenSessionIds().map((sid) => checkpoints.getCachedRootId(sid) ?? sid),
+    );
+    const prunedScopes = scopeStore.prune(Date.now(), protectedRootIds);
+    if (prunedTurns > 0 || prunedScopes.length > 0) {
+      logger.debug('Evicção periódica executada', { prunedTurns, prunedScopes: prunedScopes.length });
+    }
+  }, 5 * 60 * 1000);
+  cleanupInterval.unref();
+  app.addHook('onClose', async () => {
+    clearInterval(cleanupInterval);
+    await Promise.all([llmCallLogger.flush(), llmContentLogger.flush()]);
   });
 
   return app;

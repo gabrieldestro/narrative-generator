@@ -153,7 +153,7 @@
 
 .timeline-item__card {
   flex: 1 1 auto;
-  background: linear-gradient(135deg, #121222 0%, #171730 100%);
+  background: var(--card-gradient-alt);
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 1rem 1.25rem;
@@ -259,7 +259,7 @@
 }
 
 .btn-continue {
-  background: linear-gradient(135deg, var(--accent) 0%, #ffb74d 100%) !important;
+  background: var(--accent-gradient) !important;
   color: var(--text-inverse) !important;
   font-family: 'Outfit', sans-serif;
   font-weight: 700;

@@ -22,9 +22,9 @@
 }
 
 .turn-queue__step-btn--active {
-  background: var(--accent, #89b4fa);
-  border-color: var(--accent, #89b4fa);
-  color: #11111b;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--surface-contrast);
   font-weight: 600;
 }
 
@@ -55,7 +55,7 @@
 }
 
 .turn-queue__chip--done {
-  border-color: var(--success, #a6e3a1);
+  border-color: var(--success);
 }
 
 .turn-queue__chip--spotlight {

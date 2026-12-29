@@ -15,7 +15,7 @@ function makeState(): GameState {
   } as unknown as GameState;
 }
 
-// Doc 27, Fase 1 — `NarratorService`.
+// Testes unitários do `NarratorService`.
 describe('NarratorService.narrateStep', () => {
   it('retorna o texto do `invoke`', async () => {
     const client = { invoke: vi.fn(async () => 'Darian cai no chão úmido.') };

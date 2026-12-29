@@ -1,7 +1,7 @@
 import type { GameState } from "../../types.js";
 
 /**
- * Prompts do extrator de condições (doc 27, Fase 2 — §6.2).
+ * Prompts do extrator de condições físicas/mentais.
  * Só condição física nova VISÍVEL; nunca cura, nunca mata.
  */
 

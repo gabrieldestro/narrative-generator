@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -23,6 +23,7 @@ import { EnrichButtonComponent } from '../enrich-button/enrich-button.component'
     MatDividerModule,
     EnrichButtonComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './places-editor.component.html',
 })
 export class PlacesEditorComponent {
@@ -54,11 +55,16 @@ export class PlacesEditorComponent {
     return this.locations.filter((l) => l.id !== self.id);
   }
 
+  onLocationNameChange(loc: Location, name: string): void {
+    loc.name = name;
+    this.emit();
+  }
+
   private genId(): string {
     return `loc-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
   }
 
   private emit(): void {
-    this.locationsChange.emit(this.locations);
+    this.locationsChange.emit([...this.locations]);
   }
 }

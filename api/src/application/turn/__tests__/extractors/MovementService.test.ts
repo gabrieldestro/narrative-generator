@@ -26,7 +26,7 @@ function mockDeps(resolvedValue: unknown | null) {
   return { client, resolver };
 }
 
-// Doc 27, Fase 2.
+// Testes do extrator de movimento.
 describe('MovementService', () => {
   it('hasSignal detecta verbo de movimento; local conhecido dá sinal', () => {
     const { client, resolver } = mockDeps(null);

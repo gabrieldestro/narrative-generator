@@ -1,7 +1,7 @@
 import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { GameStateService } from '../../../core/services/game-state.service';
 
-// Doc 27, Fase 5 (§7.3): lista de `events` (ledger factual) separada da prosa.
+// Lista de `events` (ledger factual) separada da prosa narrativa.
 @Component({
   selector: 'ng-events-ledger',
   standalone: true,

@@ -14,3 +14,248 @@ html {
     density: 0,
   ));
 }
+
+// ─── Overrides globais do Angular Material (Ethereal Obsidian) ───
+
+.mat-mdc-form-field {
+  .mat-mdc-form-field-flex {
+    background: var(--bg-elevated) !important;
+  }
+
+  .mdc-notched-outline__leading,
+  .mdc-notched-outline__notch,
+  .mdc-notched-outline__trailing {
+    border-color: var(--border-light) !important;
+  }
+
+  &.mat-focused .mdc-notched-outline__leading,
+  &.mat-focused .mdc-notched-outline__notch,
+  &.mat-focused .mdc-notched-outline__trailing {
+    border-color: var(--info) !important;
+    box-shadow: 0 0 0 2px rgba(137, 180, 250, 0.08);
+  }
+
+  input,
+  textarea {
+    color: var(--text-primary) !important;
+    font-family: 'Inter', sans-serif;
+    caret-color: var(--info);
+  }
+
+  .mat-mdc-select-value,
+  .mat-mdc-select-value-text {
+    color: var(--text-primary);
+    font-family: 'Inter', sans-serif;
+  }
+
+  .mat-mdc-select-arrow {
+    color: var(--text-muted);
+  }
+
+  .mat-mdc-form-field-label,
+  .mat-mdc-floating-label {
+    color: var(--text-muted) !important;
+  }
+}
+
+.mat-mdc-radio-button {
+  --mat-radio-selected-icon-color: var(--accent);
+  --mat-radio-selected-focus-icon-color: var(--accent);
+  --mat-radio-selected-hover-icon-color: var(--accent);
+  --mat-radio-selected-pressed-icon-color: var(--accent);
+  --mat-radio-checked-ripple-color: rgba(255, 213, 79, 0.15);
+  --mat-radio-ripple-color: rgba(137, 180, 250, 0.1);
+
+  .mdc-form-field > label {
+    font-family: 'Inter', sans-serif;
+    font-size: 0.875rem;
+    color: var(--text-primary);
+    cursor: pointer;
+  }
+}
+
+.mat-mdc-slider {
+  --mat-slider-active-track-color: var(--accent);
+  --mat-slider-inactive-track-color: rgba(137, 180, 250, 0.12);
+  --mat-slider-handle-color: var(--accent);
+  --mat-slider-focus-handle-color: var(--accent-hover);
+  --mat-slider-hover-handle-color: var(--accent);
+  --mat-slider-label-container-color: var(--accent);
+  --mat-slider-label-label-text-color: var(--text-inverse);
+  --mat-slider-ripple-color: rgba(255, 213, 79, 0.15);
+}
+
+.mat-mdc-slide-toggle {
+  --mat-slide-toggle-selected-track-color: var(--accent);
+  --mat-slide-toggle-selected-handle-color: var(--text-inverse);
+  --mat-slide-toggle-selected-focus-track-color: var(--accent);
+  --mat-slide-toggle-selected-hover-track-color: var(--accent-hover);
+  --mat-slide-toggle-selected-pressed-track-color: var(--accent);
+  --mat-slide-toggle-unselected-track-color: rgba(137, 180, 250, 0.12);
+  --mat-slide-toggle-unselected-handle-color: var(--text-muted);
+  --mat-slide-toggle-label-text-color: var(--text-primary);
+
+  .mdc-form-field > label {
+    font-family: 'Inter', sans-serif;
+    font-size: 0.9rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+}
+
+.admin-tabs {
+  .mat-mdc-tab-header {
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 1rem;
+  }
+
+  .mat-mdc-tab .mdc-tab__text-label {
+    color: var(--text-muted);
+    font-family: var(--font-ui);
+    font-weight: 600;
+    font-size: 0.85rem;
+  }
+
+  .mat-mdc-tab.mdc-tab--active .mdc-tab__text-label {
+    color: var(--accent) !important;
+  }
+
+  .mat-mdc-tab-header-pagination-chevron {
+    border-color: var(--text-muted);
+  }
+}
+
+ng-game-header .mat-mdc-icon-button {
+  color: var(--text-muted) !important;
+  transition: all 0.2s ease;
+
+  &:hover {
+    color: var(--accent) !important;
+    background: rgba(255, 213, 79, 0.06) !important;
+  }
+}
+
+.enrich-btn .mat-mdc-progress-spinner circle {
+  stroke: var(--enrich-accent);
+}
+
+// ─── Layout compartilhado dos editores de cenário customizado ───
+
+.field-with-enrich {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+
+  > .field,
+  > .form-section__field {
+    width: 100%;
+  }
+
+  > ng-enrich-button {
+    align-self: flex-end;
+  }
+}
+
+ng-custom-scenario .enrich-btn {
+  background: rgba(255, 213, 79, 0.08) !important;
+  border: 1px solid rgba(255, 213, 79, 0.28) !important;
+  color: var(--accent) !important;
+  border-radius: 10px !important;
+  width: 42px !important;
+  height: 42px !important;
+  transition: background 0.2s ease, transform 0.15s ease;
+
+  mat-icon {
+    font-size: 1.15rem;
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+
+  &:hover:not([disabled]) {
+    background: rgba(255, 213, 79, 0.18) !important;
+    transform: translateY(-1px);
+  }
+
+  &[disabled] {
+    opacity: 0.55 !important;
+  }
+}
+
+.editor {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-light);
+  border-radius: 16px;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.editor__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.25rem;
+
+  button[mat-stroked-button] {
+    height: 40px;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0 1rem;
+    border-radius: 10px;
+  }
+}
+
+.editor__title {
+  font-family: 'Outfit', sans-serif;
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--text-primary);
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+
+  mat-icon {
+    color: var(--accent);
+    font-size: 1.25rem;
+    width: 1.25rem;
+    height: 1.25rem;
+  }
+}
+
+.editor__empty {
+  font-family: 'Inter', sans-serif;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.char-row,
+.loc-row,
+.concept-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  padding: 1rem 0 0.5rem;
+  border-top: 1px solid var(--divider);
+}
+
+.char-row__header,
+.loc-row__header,
+.concept-row__header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.field {
+  width: 100%;
+}
+
+.field--grow {
+  flex: 1;
+}

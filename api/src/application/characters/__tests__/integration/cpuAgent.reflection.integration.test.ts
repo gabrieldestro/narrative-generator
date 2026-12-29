@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { it, expect } from 'vitest';
 import {
   cpuReflectionSystemPrompt,
   cpuReflectionHumanPrompt,
@@ -75,9 +75,8 @@ describeIf('CPU Agent Reflection com LLM real (LM Studio)', () => {
     );
     await saveOutput('cpu-agent', '2-reflection-fantasia', response);
 
-    let parsed: any;
     const cleaned = response.replace(/```(?:json)?\s*([\s\S]*?)```/gi, '$1').trim();
-    parsed = JSON.parse(cleaned);
+    const parsed: any = JSON.parse(cleaned);
 
     expect(parsed.reasoning.length).toBeGreaterThan(10);
     expect(parsed.updatedObjective.length).toBeGreaterThan(5);

@@ -8,12 +8,12 @@ describe('WorldTemplateRepository', () => {
   const testDirFull = path.join(process.cwd(), testDir);
 
   beforeEach(async () => {
-    try { await fs.rm(testDirFull, { recursive: true, force: true }); } catch {}
+    try { await fs.rm(testDirFull, { recursive: true, force: true }); } catch { /* ignore */ }
     await fs.mkdir(testDirFull, { recursive: true });
   });
 
   afterAll(async () => {
-    try { await fs.rm(testDirFull, { recursive: true, force: true }); } catch {}
+    try { await fs.rm(testDirFull, { recursive: true, force: true }); } catch { /* ignore */ }
   });
 
   it('deve listar templates de arquivos JSON válidos', async () => {

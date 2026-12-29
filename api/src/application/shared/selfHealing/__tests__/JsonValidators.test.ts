@@ -122,7 +122,7 @@ describe('validateLocationMap', () => {
     expect(validateLocationMap(['a', 'b'])).toBe(false);
   });
 
-  it('aceita objeto vazio (ninguém se moveu — doc 27, Fase 0)', () => {
+  it('aceita objeto vazio (ninguém se moveu)', () => {
     expect(validateLocationMap({})).toBe(true);
   });
 
@@ -163,7 +163,7 @@ describe('validateStepArbiter', () => {
   });
 });
 
-describe('validateInventoryDelta (doc 27, Fase 2)', () => {
+describe('validateInventoryDelta', () => {
   it('aceita `{}` (nada mudou) e deltas válidos', () => {
     expect(validateInventoryDelta({})).toBe(true);
     expect(validateInventoryDelta({
@@ -171,7 +171,7 @@ describe('validateInventoryDelta (doc 27, Fase 2)', () => {
     })).toBe(true);
   });
 
-  it('aceita chave desconhecida (ignora chave, não falha — §6.2 item 6)', () => {
+  it('aceita chave desconhecida (ignora chave, não falha)', () => {
     expect(validateInventoryDelta({ grab: [], futuro: 1 })).toBe(true);
   });
 
@@ -190,7 +190,7 @@ describe('validateInventoryDelta (doc 27, Fase 2)', () => {
   });
 });
 
-describe('validateMovementDelta (doc 27, Fase 2)', () => {
+describe('validateMovementDelta', () => {
   it('aceita `{}` e moves válidos', () => {
     expect(validateMovementDelta({})).toBe(true);
     expect(validateMovementDelta({ move: [{ who: 'Elara', to: 'Porão' }] })).toBe(true);
@@ -208,7 +208,7 @@ describe('validateMovementDelta (doc 27, Fase 2)', () => {
   });
 });
 
-describe('validateConditionsDelta (doc 27, Fase 2)', () => {
+describe('validateConditionsDelta', () => {
   it('aceita `{}` e conditions válidas', () => {
     expect(validateConditionsDelta({})).toBe(true);
     expect(validateConditionsDelta({ conditions: [{ who: 'Darian', add: 'tornozelo torcido' }] })).toBe(true);
@@ -226,7 +226,7 @@ describe('validateConditionsDelta (doc 27, Fase 2)', () => {
   });
 });
 
-describe('validateGateRulings (doc 27, Fase 3)', () => {
+describe('validateGateRulings', () => {
   it('aceita rulings válidas e objeto sem rulings', () => {
     expect(validateGateRulings({
       rulings: [
@@ -255,7 +255,7 @@ describe('validateGateRulings (doc 27, Fase 3)', () => {
   });
 });
 
-describe('validateSceneDelta (doc 27, Fase 4)', () => {
+describe('validateSceneDelta', () => {
   it('aceita `{}` e delta completo', () => {
     expect(validateSceneDelta({})).toBe(true);
     expect(validateSceneDelta({
@@ -290,7 +290,7 @@ describe('validateSceneDelta (doc 27, Fase 4)', () => {
   });
 });
 
-describe('validateFactSheet (doc 27, Fase 4)', () => {
+describe('validateFactSheet', () => {
   it('aceita ficha válida e `{}`', () => {
     expect(validateFactSheet({
       facts: ['Elara deve a Darian'],

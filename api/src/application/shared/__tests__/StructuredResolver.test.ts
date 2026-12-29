@@ -12,7 +12,7 @@ const SPEC = '{"ok":true}';
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-// Doc 27, Fase 0 — prova do padrão `resolveJson`.
+// Testes do padrão `resolveJson` com validação e reparo automático.
 describe('PromptJsonResolver', () => {
   it('resolve JSON válido sem repair (1 invoke)', async () => {
     const llm = mockModel([JSON.stringify({ hello: 'mundo' })]);

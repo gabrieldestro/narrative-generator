@@ -88,7 +88,7 @@ export class NarrativeMessageComponent {
   });
 
   private escapeRegex(val: string): string {
-    return val.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+    return val.replace(/[-/\\^$*+?.()|[\]{}]/g, '\\$&');
   }
 }
 

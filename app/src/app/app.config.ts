@@ -6,6 +6,7 @@ import { provideAnimations } from '@angular/platform-browser/animations';
 import { routes } from './app.routes';
 import { GlobalErrorHandler } from './core/services/global-error-handler.service';
 import { loggingInterceptor } from './core/interceptors/logging.interceptor';
+import { API_BASE_URL } from './core/tokens/api-base-url.token';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -14,5 +15,6 @@ export const appConfig: ApplicationConfig = {
     provideHttpClient(withInterceptors([loggingInterceptor])),
     provideAnimations(),
     { provide: ErrorHandler, useClass: GlobalErrorHandler },
+    { provide: API_BASE_URL, useValue: 'http://localhost:3000/api' },
   ]
 };

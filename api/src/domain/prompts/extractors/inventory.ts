@@ -1,7 +1,7 @@
 import type { GameState } from "../../types.js";
 
 /**
- * Prompts do extrator de inventário (doc 27, Fase 2 — §6.2).
+ * Prompts do extrator de alterações de inventário.
  * Colocalizado com a classe dona. Só pegar/largar item; sem local novo,
  * sem morte/cura, sem `id`.
  */

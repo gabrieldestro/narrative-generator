@@ -1,57 +1,83 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { ChatOpenAI } from '@langchain/openai';
-import { applyLlmConnection } from '../LlmConnection.js';
+import { FakeListChatModel } from '@langchain/core/utils/testing';
+import { createChatModel, LlmModelPool, resolveLlmConnection } from '../LlmConnection.js';
 
-/**
- * F0-a (doc 31): verifica se a mutação in-place de `applyLlmConnection`
- * (model/apiKey/baseURL, inclusive após o client OpenAI ter sido
- * materializado pelo 1º invoke) realmente redireciona as chamadas seguintes.
- *
- * Sem rede: inspeciona os campos que o SDK lê por chamada
- * (`model`, `apiKey`, `clientConfig.baseURL`, `client.baseURL`).
- * Se este teste falhar, o cache de modelos da F3 vira obrigatório (R9).
- */
-describe('LlmConnection (F0-a verificação)', () => {
-  function makeModel() {
-    return new ChatOpenAI({
+describe('LlmConnection (factory and pool)', () => {
+  it('should normalize apiUrl (trim + strip trailing slashes) and fall back to defaults', () => {
+    const defaults = {
+      apiUrl: 'http://localhost:1234/v1',
       model: 'gemma-4b',
-      apiKey: 'lm-studio',
-      configuration: { baseURL: 'http://localhost:1234/v1' },
-    });
-  }
+      apiToken: 'lm-studio',
+      temperature: 0.7,
+    };
 
-  it('aplica model/apiToken/apiUrl (trim + sem trailing slash)', () => {
-    const model = makeModel();
-    const changed = applyLlmConnection(model, {
+    const resolved = resolveLlmConnection(
+      {
+        model: '  qwen-8b  ',
+        apiToken: 'token-b',
+        apiUrl: '  http://127.0.0.1:4321/v1///  ',
+      },
+      defaults,
+    );
+
+    expect(resolved).toEqual({
+      apiUrl: 'http://127.0.0.1:4321/v1',
       model: 'qwen-8b',
       apiToken: 'token-b',
-      apiUrl: 'http://127.0.0.1:4321/v1///',
+      temperature: 0.7,
     });
-    const target = model as unknown as Record<string, any>;
 
-    expect(changed).toBe(true);
-    expect(target['model']).toBe('qwen-8b');
-    expect(target['apiKey']).toBe('token-b');
-    const clientConfig = target['clientConfig'] as Record<string, unknown> | undefined;
-    const configuration = target['configuration'] as Record<string, unknown> | undefined;
-    const baseURL = clientConfig?.['baseURL'] ?? configuration?.['baseURL'];
-    expect(baseURL).toBe('http://127.0.0.1:4321/v1');
+    const fallback = resolveLlmConnection({ model: '   ', apiUrl: '' }, defaults);
+    expect(fallback).toEqual(defaults);
   });
 
-  it('propaga a URL para o client já materializado (pós-1º invoke)', () => {
-    const model = makeModel();
-    const target = model as unknown as Record<string, any>;
-    // Simula o client lazy do SDK já criado pelo 1º invoke (chat_models/base.js).
-    target['client'] = { baseURL: 'http://localhost:1234/v1' };
+  it('should construct an immutable ChatOpenAI instance via createChatModel', () => {
+    const model = createChatModel({
+      model: 'qwen-8b',
+      apiToken: 'tok-123',
+      apiUrl: 'http://127.0.0.1:5000/v1/',
+    });
 
-    applyLlmConnection(model, { apiUrl: 'http://127.0.0.1:9999/v1' });
-
-    expect((target['client'] as Record<string, unknown>)['baseURL']).toBe('http://127.0.0.1:9999/v1');
+    expect(model).toBeInstanceOf(ChatOpenAI);
+    const inspected = model as unknown as Record<string, unknown>;
+    expect(inspected['model']).toBe('qwen-8b');
   });
 
-  it('opts vazias não mutam nada (changed=false)', () => {
-    const model = makeModel();
-    expect(applyLlmConnection(model, {})).toBe(false);
-    expect(applyLlmConnection(model, { model: '   ' })).toBe(false);
+  it('should cache identical configs and isolate distinct configs in LlmModelPool', () => {
+    const factory = vi.fn(() => new FakeListChatModel({ responses: ['ok'] }));
+    const pool = new LlmModelPool(
+      { apiUrl: 'http://localhost:1234/v1', model: 'gemma-4b', apiToken: 'lm-studio', temperature: 0.7 },
+      { factory, maxEntries: 10 },
+    );
+
+    const m1 = pool.get({ model: 'gemma-4b', apiUrl: 'http://localhost:1234/v1/' });
+    const m2 = pool.get({ model: 'gemma-4b', apiUrl: 'http://localhost:1234/v1' });
+    const m3 = pool.get({ model: 'qwen-8b', apiUrl: 'http://localhost:1234/v1' });
+
+    expect(m1).toBe(m2);
+    expect(m1).not.toBe(m3);
+    expect(factory).toHaveBeenCalledTimes(2);
+    expect(pool.size).toBe(2);
+  });
+
+  it('should evict least-recently-used models when maxEntries is exceeded', () => {
+    const factory = vi.fn(() => new FakeListChatModel({ responses: ['ok'] }));
+    const pool = new LlmModelPool(
+      { apiUrl: 'http://localhost:1234/v1', model: 'm0', apiToken: 'tok', temperature: 0.7 },
+      { factory, maxEntries: 2 },
+    );
+
+    const mA = pool.get({ model: 'mA' });
+    const mB = pool.get({ model: 'mB' });
+    // Refresh mA so mB becomes the oldest
+    expect(pool.get({ model: 'mA' })).toBe(mA);
+    // Adding mC should evict mB, keeping mA and mC
+    pool.get({ model: 'mC' });
+    expect(pool.size).toBe(2);
+    expect(pool.get({ model: 'mA' })).toBe(mA);
+    // Requesting mB now creates a new instance
+    const mB2 = pool.get({ model: 'mB' });
+    expect(mB2).not.toBe(mB);
   });
 });

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { slugify } from '../slugify.js';
 import { isGroundedTerm, normalizeForGrounding, significantTokens } from '../grounding.js';
 
-// Doc 27, Fase 0.
+// Testes de slugify e grounding lexical.
 describe('slugify (utils compartilhado)', () => {
   it('remove diacríticos: Sótão -> sotao (bug herdado gerava so-ta-o)', () => {
     expect(slugify('Sótão')).toBe('sotao');
@@ -30,7 +30,7 @@ describe('significantTokens', () => {
   });
 });
 
-describe('isGroundedTerm (Fase 0, critério leniente)', () => {
+describe('isGroundedTerm (critério lexical)', () => {
   it('match case-insensitive (todos os tokens significativos)', () => {
     expect(isGroundedTerm('Chave de Bronze', 'ela pega a CHAVE DE BRONZE enferrujada')).toBe(true);
   });
@@ -40,7 +40,7 @@ describe('isGroundedTerm (Fase 0, critério leniente)', () => {
   });
 
   it('false quando só parte dos tokens aparece (ex: "uma chave" vs "Chave de Bronze")', () => {
-    // Documenta por que o enforcement estrito fica para a Fase 2:
+    // Documenta por que o grounding valida presença de tokens significativos no texto:
     // nome normalizado pelo LLM ("de Bronze") nem sempre está na prosa.
     expect(isGroundedTerm('Chave de Bronze', 'ela encontrou uma chave')).toBe(false);
   });

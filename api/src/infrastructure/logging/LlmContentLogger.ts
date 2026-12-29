@@ -1,6 +1,5 @@
-import { appendFileSync, mkdirSync } from 'fs';
-import { dirname } from 'path';
 import { resolveLogPath } from './LoggerPaths.js';
+import { AsyncJsonlWriter, type AsyncJsonlWriterOptions } from './AsyncJsonlWriter.js';
 
 export interface LlmContentRecord {
   timestamp: string;
@@ -18,16 +17,21 @@ export interface LlmContentRecord {
 type LlmContentRecordInput = Omit<LlmContentRecord, 'sessionId'> & { sessionId?: string };
 
 export class LlmContentLogger {
-  private readonly logPath: string;
+  private readonly writer: AsyncJsonlWriter;
 
-  constructor(logPath = resolveLogPath('llm_content.jsonl')) {
-    this.logPath = logPath;
-    mkdirSync(dirname(logPath), { recursive: true });
+  constructor(
+    logPath = resolveLogPath('llm_content.jsonl'),
+    options: AsyncJsonlWriterOptions = {},
+  ) {
+    this.writer = new AsyncJsonlWriter(logPath, options);
   }
 
   record(entry: LlmContentRecordInput): void {
-    const line = JSON.stringify(entry) + '\n';
-    appendFileSync(this.logPath, line, 'utf-8');
+    this.writer.enqueue(entry);
+  }
+
+  async flush(): Promise<void> {
+    await this.writer.flush();
   }
 
   async measure<T>(

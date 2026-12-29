@@ -1,9 +1,10 @@
-import { Component, Input, inject } from '@angular/core';
+import { Component, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { GameStateService } from '../../../../core/services/game-state.service';
 
 @Component({
   selector: 'ng-arbiter-resolution',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './arbiter-resolution.component.html',
   styleUrl: './arbiter-resolution.component.scss'
 })

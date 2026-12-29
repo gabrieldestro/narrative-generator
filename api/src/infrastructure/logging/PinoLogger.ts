@@ -40,6 +40,17 @@ export class PinoLogger implements ILogger {
     this.logger = pino(
       {
         level,
+        redact: {
+          paths: [
+            'apiToken',
+            '*.apiToken',
+            'settings.apiToken',
+            'req.body.settings.apiToken',
+            'authorization',
+            'req.headers.authorization',
+          ],
+          censor: '[REDACTED]',
+        },
         formatters: {
           level: (label) => ({ level: label }),
         },

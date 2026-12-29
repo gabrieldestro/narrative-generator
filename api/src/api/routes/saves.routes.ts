@@ -1,72 +1,74 @@
 import type { FastifyInstance } from 'fastify';
 import type { SavesController } from '../controllers/SavesController.js';
 
+const SAFE_ID_PATTERN = '^[a-zA-Z0-9_-]{1,128}$';
+
 export function registerSavesRoutes(fastify: FastifyInstance, controller: SavesController) {
   // Lista partidas salvas (tela "Continuar" - latest por campanha por padrão; ?all=true para todos)
-  fastify.get('/api/saves', (req: any, reply) => controller.listSaves(req, reply));
+  fastify.get<{ Querystring: { all?: string } }>('/api/saves', (req, reply) => controller.listSaves(req, reply));
 
   // Histórico completo de checkpoints de uma campanha
-  fastify.get('/api/saves/:rootId/history', {
+  fastify.get<{ Params: { rootId: string } }>('/api/saves/:rootId/history', {
     schema: {
       params: {
         type: 'object',
         required: ['rootId'],
         properties: {
-          rootId: { type: 'string' },
+          rootId: { type: 'string', pattern: SAFE_ID_PATTERN },
         },
       },
     },
-  }, (req: any, reply) => controller.listHistory(req, reply));
+  }, (req, reply) => controller.listHistory(req, reply));
 
   // Podar checkpoints antigos (mantém só o mais recente)
-  fastify.post('/api/saves/prune', {
+  fastify.post<{ Body?: { keepLatest?: boolean; rootId?: string } }>('/api/saves/prune', {
     schema: {
       body: {
         type: 'object',
         properties: {
           keepLatest: { type: 'boolean' },
-          rootId: { type: 'string' },
+          rootId: { type: 'string', pattern: SAFE_ID_PATTERN },
         },
       },
     },
-  }, (req: any, reply) => controller.pruneSaves(req, reply));
+  }, (req, reply) => controller.pruneSaves(req, reply));
 
   // Bundle completo de uma partida salva (restauração)
-  fastify.get('/api/saves/:sessionId', {
+  fastify.get<{ Params: { sessionId: string } }>('/api/saves/:sessionId', {
     schema: {
       params: {
         type: 'object',
         required: ['sessionId'],
         properties: {
-          sessionId: { type: 'string' },
+          sessionId: { type: 'string', pattern: SAFE_ID_PATTERN },
         },
       },
     },
-  }, (req: any, reply) => controller.getSave(req, reply));
+  }, (req, reply) => controller.getSave(req, reply));
 
   // Apaga uma partida salva (disco + cache)
-  fastify.delete('/api/saves/:sessionId', {
+  fastify.delete<{ Params: { sessionId: string } }>('/api/saves/:sessionId', {
     schema: {
       params: {
         type: 'object',
         required: ['sessionId'],
         properties: {
-          sessionId: { type: 'string' },
+          sessionId: { type: 'string', pattern: SAFE_ID_PATTERN },
         },
       },
     },
-  }, (req: any, reply) => controller.deleteSave(req, reply));
+  }, (req, reply) => controller.deleteSave(req, reply));
 
   // Apaga a campanha inteira (todos os checkpoints do rootId)
-  fastify.delete('/api/saves/campaign/:rootId', {
+  fastify.delete<{ Params: { rootId: string } }>('/api/saves/campaign/:rootId', {
     schema: {
       params: {
         type: 'object',
         required: ['rootId'],
         properties: {
-          rootId: { type: 'string' },
+          rootId: { type: 'string', pattern: SAFE_ID_PATTERN },
         },
       },
     },
-  }, (req: any, reply) => controller.deleteCampaign(req, reply));
+  }, (req, reply) => controller.deleteCampaign(req, reply));
 }

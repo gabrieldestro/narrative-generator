@@ -30,15 +30,15 @@
 }
 
 .events-ledger__outcome--success {
-  color: var(--success, #a6e3a1);
+  color: var(--success);
 }
 
 .events-ledger__outcome--partial {
-  color: var(--warning, #f9e2af);
+  color: var(--warning);
 }
 
 .events-ledger__outcome--failure {
-  color: var(--error, #f38ba8);
+  color: var(--error);
 }
 
 .events-ledger__where {

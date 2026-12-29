@@ -57,7 +57,7 @@ export function validateCharacterSheet(value: unknown): boolean {
 export function validateLocationMap(value: unknown): boolean {
   if (!isRecord(value)) return false;
   const entries = Object.entries(value);
-  // Fase 0 (doc 27): `{}` é válido — significa "ninguém se moveu".
+  // `{}` é válido — significa "ninguém se moveu".
   if (entries.length === 0) return true;
   return entries.every(([, location]) => isNonEmptyString(location));
 }
@@ -133,7 +133,7 @@ export function normalizeConditionsDelta(value: unknown): { conditions: { who: s
   return { conditions: cleanEntries(value, 'conditions', 'add') };
 }
 
-// Doc 27, Fase 3 — árbitro de percepção (§6.5). Validador puro, sem LLM.
+// Árbitro de percepção — validador puro, sem LLM.
 const GATE_CHANNELS = ['saw', 'heard', 'stake', 'none'] as const;
 
 export function validateGateRulings(value: unknown): boolean {
@@ -169,7 +169,7 @@ export function normalizeGateRulings(value: unknown): { rulings: { who: string; 
   return { rulings };
 }
 
-// Doc 27, Fase 4 — cena-extrator (§6.3) + memória factual (§8.1).
+// Cena-extrator e memória factual — validadores puros.
 // Validadores puros: forma no topo; a fusão descarta a entrada inválida
 // (nome desconhecido, sem grounding/evidência), não o objeto inteiro.
 
@@ -272,7 +272,7 @@ export interface NormalizedFactSheet {
   threads: { id: string; text: string; status: 'open' | 'closed' }[];
 }
 
-/** Replace limitado: max 10 facts + max 10 threads ABERTAS (§8.1). */
+/** Replace limitado: max 10 facts + max 10 threads ABERTAS. */
 export function normalizeFactSheet(value: unknown): NormalizedFactSheet {
   const empty: NormalizedFactSheet = { facts: [], threads: [] };
   if (!isRecord(value)) return empty;

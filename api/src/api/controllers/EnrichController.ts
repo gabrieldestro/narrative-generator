@@ -3,16 +3,7 @@ import type { WorldTemplate } from '../../domain/types.js';
 import type { LlmService } from '../../application/shared/LlmService.js';
 import { EnrichService } from '../../application/setup/EnrichService.js';
 import type { ILogger } from '../../domain/ports.js';
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
+import { nullLogger } from '../../domain/NullLogger.js';
 
 export interface EnrichRequestBody {
   field: string;
@@ -27,7 +18,7 @@ export class EnrichController {
 
   constructor(llmService: LlmService, logger?: ILogger) {
     this.enrichService = new EnrichService(llmService);
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   public async enrich(

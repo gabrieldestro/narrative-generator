@@ -33,7 +33,7 @@ function v3Bundle(): SessionBundle {
   } as unknown as SessionBundle;
 }
 
-// Doc 27, Fase 0 — migração v3 -> v4.
+// Testes de migração de schema v3 -> v4.
 describe('CheckpointRepository.migrate v3->v4', () => {
   it('preenche events/nextSeq/vitality/conditions com defaults', () => {
     const store = new CheckpointRepository();

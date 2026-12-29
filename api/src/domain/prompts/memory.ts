@@ -1,7 +1,7 @@
 import type { ActionEvent, FactSheet } from "../types.js";
 
 /**
- * Prompts de memória factual (doc 27, Fase 4 — §8.1).
+ * Prompts de memória factual consolidada por cena.
  * Colocalizados com a classe dona (`MemoryService`).
  */
 

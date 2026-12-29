@@ -22,7 +22,7 @@ function mockDeps(resolvedValue: unknown | null) {
   return { client, resolver };
 }
 
-// Doc 27, Fase 2.
+// Testes do extrator de condições.
 describe('ConditionsService', () => {
   it('hasSignal detecta heurística de dano, ignora conversa pura', () => {
     const { client, resolver } = mockDeps(null);

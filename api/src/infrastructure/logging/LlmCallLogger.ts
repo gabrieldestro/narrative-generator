@@ -1,6 +1,5 @@
-import { appendFileSync, mkdirSync } from 'fs';
-import { dirname } from 'path';
 import { resolveLogPath } from './LoggerPaths.js';
+import { AsyncJsonlWriter, type AsyncJsonlWriterOptions } from './AsyncJsonlWriter.js';
 
 export interface LlmCallRecord {
   timestamp: string;       // ISO 8601
@@ -16,25 +15,25 @@ export interface LlmCallRecord {
 }
 
 export class LlmCallLogger {
-  private readonly logPath: string;
+  private readonly writer: AsyncJsonlWriter;
 
-  constructor(logPath = resolveLogPath('llm_calls.jsonl')) {
-    this.logPath = logPath;
-    mkdirSync(dirname(logPath), { recursive: true });
+  constructor(
+    logPath = resolveLogPath('llm_calls.jsonl'),
+    options: AsyncJsonlWriterOptions = {},
+  ) {
+    this.writer = new AsyncJsonlWriter(logPath, options);
   }
 
   record(entry: LlmCallRecord): void {
-    const line = JSON.stringify(entry) + '\n';
-    appendFileSync(this.logPath, line, 'utf-8');
+    this.writer.enqueue(entry);
+  }
+
+  async flush(): Promise<void> {
+    await this.writer.flush();
   }
 
   /**
    * Wraps an async LLM call, measuring duration and logging the result.
-   *
-   * @param agent  - Human-readable name of the caller (ex: 'NPC:Elara', 'Narrador')
-   * @param turn   - Current game turn number
-   * @param fn     - The async function that performs the LLM call
-   * @param attempt - Retry attempt number (default 1)
    */
   async measure<T>(
     agent: string,
@@ -46,7 +45,6 @@ export class LlmCallLogger {
     try {
       const result = await fn();
 
-      // Try to extract token usage if the result has LangChain's usage_metadata shape
       const usageMetadata = (result as any)?.usage_metadata;
       const record: LlmCallRecord = {
         timestamp: new Date().toISOString(),

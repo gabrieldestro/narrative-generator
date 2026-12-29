@@ -64,7 +64,7 @@ mat-toolbar {
 
 // ─── Cards de seção ─────────────────────────────────────────────
 .settings-card {
-  background: linear-gradient(160deg, #0e0e22 0%, #151530 100%);
+  background: var(--card-gradient);
   border: 1px solid var(--border);
   border-radius: 20px;
   padding: 2rem;
@@ -155,101 +155,26 @@ mat-toolbar {
   margin: 0;
 }
 
-// ─── Radio Group (Ouro/Âmbar ativo) ─────────────────────────────
+// ─── Radio Group (Ouro/Âmbar ativo — tokens globais em theme.scss) ───
 .settings-radio-group {
   display: flex;
   flex-wrap: wrap;
   gap: 0.75rem 1.5rem;
-
-  ::ng-deep .mat-mdc-radio-button {
-    --mat-radio-selected-icon-color: var(--accent);
-    --mat-radio-selected-focus-icon-color: var(--accent);
-    --mat-radio-selected-hover-icon-color: var(--accent);
-    --mat-radio-selected-pressed-icon-color: var(--accent);
-    --mat-radio-checked-ripple-color: rgba(255, 213, 79, 0.15);
-    --mat-radio-ripple-color: rgba(137, 180, 250, 0.1);
-
-    .mdc-form-field > label {
-      font-family: 'Inter', sans-serif;
-      font-size: 0.875rem;
-      color: var(--text-primary);
-      cursor: pointer;
-    }
-  }
 }
 
-// ─── Slider (Ouro/Âmbar ativo) ──────────────────────────────────
+// ─── Slider ─────────────────────────────────────────────────────
 .settings-slider {
   width: 100%;
-
-  ::ng-deep {
-    --mat-slider-active-track-color: var(--accent);
-    --mat-slider-inactive-track-color: rgba(137, 180, 250, 0.12);
-    --mat-slider-handle-color: var(--accent);
-    --mat-slider-focus-handle-color: var(--accent-hover);
-    --mat-slider-hover-handle-color: var(--accent);
-    --mat-slider-label-container-color: var(--accent);
-    --mat-slider-label-label-text-color: var(--text-inverse);
-    --mat-slider-ripple-color: rgba(255, 213, 79, 0.15);
-  }
 }
 
-// ─── Toggle Switches (Ouro/Âmbar ativo) ─────────────────────────
+// ─── Toggle Switches ────────────────────────────────────────────
 .settings-toggle {
   width: fit-content;
-
-  ::ng-deep {
-    --mat-slide-toggle-selected-track-color: var(--accent);
-    --mat-slide-toggle-selected-handle-color: var(--text-inverse);
-    --mat-slide-toggle-selected-focus-track-color: var(--accent);
-    --mat-slide-toggle-selected-hover-track-color: var(--accent-hover);
-    --mat-slide-toggle-selected-pressed-track-color: var(--accent);
-    --mat-slide-toggle-unselected-track-color: rgba(137, 180, 250, 0.12);
-    --mat-slide-toggle-unselected-handle-color: var(--text-muted);
-    --mat-slide-toggle-label-text-color: var(--text-primary);
-
-    .mdc-form-field > label {
-      font-family: 'Inter', sans-serif;
-      font-size: 0.9rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-  }
 }
 
-// ─── Inputs (outline com brilho celeste no foco) ────────────────
+// ─── Inputs ─────────────────────────────────────────────────────
 .settings-form-field {
   width: 100%;
-
-  ::ng-deep {
-    .mat-mdc-form-field-flex {
-      background: var(--bg-elevated) !important;
-    }
-
-    .mdc-notched-outline__leading,
-    .mdc-notched-outline__notch,
-    .mdc-notched-outline__trailing {
-      border-color: var(--border-light) !important;
-    }
-
-    &.mat-focused .mdc-notched-outline__leading,
-    &.mat-focused .mdc-notched-outline__notch,
-    &.mat-focused .mdc-notched-outline__trailing {
-      border-color: var(--info) !important;
-      box-shadow: 0 0 0 2px rgba(137, 180, 250, 0.08);
-    }
-
-    input {
-      color: var(--text-primary) !important;
-      font-family: 'Inter', sans-serif;
-      caret-color: var(--info);
-    }
-
-    .mat-mdc-form-field-label,
-    .mat-mdc-floating-label {
-      color: var(--text-muted) !important;
-    }
-  }
 }
 
 // ─── Botões ─────────────────────────────────────────────────────
@@ -294,7 +219,7 @@ mat-toolbar {
 }
 
 .btn-save {
-  background: linear-gradient(135deg, var(--accent) 0%, #ffb74d 100%) !important;
+  background: var(--accent-gradient) !important;
   color: var(--text-inverse) !important;
   box-shadow: 0 4px 12px rgba(255, 213, 79, 0.2) !important;
 

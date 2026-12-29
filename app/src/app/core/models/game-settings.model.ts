@@ -21,6 +21,8 @@ export interface GameSettings {
   apiUrl: string;
   model: string;
   apiToken: string;
+  /** Quando false (padrão), o apiToken fica apenas em sessionStorage. */
+  rememberApiToken: boolean;
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
@@ -34,4 +36,5 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   apiUrl: 'http://localhost:1234/v1',
   model: 'gemma-4b',
   apiToken: '',
+  rememberApiToken: false,
 };

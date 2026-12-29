@@ -22,7 +22,7 @@ function mockDeps(resolvedValue: unknown | null) {
   return { client, resolver };
 }
 
-// Doc 27, Fase 2 — cada extrator retorna `{}` sem chamar LLM quando
+// Cada extrator retorna `{}` sem chamar LLM quando não há sinal lexical.
 // `hasSignal()==false` (assert no mock do resolver).
 describe('InventoryService', () => {
   it('hasSignal detecta menção de item, ignora conversa pura', () => {

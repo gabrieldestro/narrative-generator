@@ -1,8 +1,9 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { SystemMessage, HumanMessage } from "@langchain/core/messages";
-import type { GameState, Character, GameSettings } from "../../domain/types.js";
+import type { GameState, GameSettings } from "../../domain/types.js";
 import { DEFAULT_SETTINGS } from "../../domain/types.js";
 import type { ILogger } from "../../domain/ports.js";
+import { nullLogger } from "../../domain/NullLogger.js";
 import type { LlmCallLogger } from "../../infrastructure/logging/LlmCallLogger.js";
 import type { LlmContentLogger } from "../../infrastructure/logging/LlmContentLogger.js";
 import {
@@ -42,16 +43,6 @@ import {
   normalizeStateChanges,
 } from "./selfHealing/JsonValidators.js";
 
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
-
 /**
  * Fachada fina sobre os agentes de `api/src/application/llm/`: mantém
  * comandos de sessão e extratores legados (observe/narrate/estado) até a
@@ -61,13 +52,12 @@ export class LlmService {
   private settings: GameSettings;
   private readonly appLogger: ILogger;
   private readonly selfHealing: SelfHealingService;
-  /** Doc 27, Fase 0: prova do padrão — extratores resolvem via `resolveJson`. */
+  /** Extratores resolvem saídas estruturadas via `resolveJson`. */
   private readonly structuredResolver: PromptJsonResolver;
-  /** Doc 27, Fase 1: árbitro/narrador vivem em classes próprias (§7.2);
-   * estes métodos delegam (adaptador legado, zero mudança de fluxo). */
+  /** Árbitro e narrador vivem em classes próprias; estes métodos delegam. */
   private readonly llmClient: LlmClient;
   private readonly arbiterService: ArbiterService;
-  /** Doc 27, Fase 4: memória factual junta (`MemoryService`). */
+  /** Memória factual consolidada (`MemoryService`). */
   private readonly memoryService: MemoryService;
 
   constructor(
@@ -78,7 +68,7 @@ export class LlmService {
     private readonly contentLogger?: LlmContentLogger,
   ) {
     this.settings = { ...DEFAULT_SETTINGS, ...settings };
-    this.appLogger = appLogger ?? new NullLogger();
+    this.appLogger = appLogger ?? nullLogger;
     this.selfHealing = new SelfHealingService(llm, logger, this.appLogger, this.settings);
     this.structuredResolver = new PromptJsonResolver(llm, logger, this.appLogger, this.settings, this.contentLogger);
     this.llmClient = new LlmClient(llm, logger, this.appLogger, this.contentLogger);
@@ -154,7 +144,7 @@ export class LlmService {
     );
 
     try {
-      // Fase 0 (doc 27): mesmo prompt/validador/fallback, via `resolveJson`.
+      // Resolve JSON estruturado via `resolveJson` com validação e fallback.
       const healed = await this.structuredResolver.resolveJson({
         agent: 'Extrator:Localização',
         turn: state.turnNumber,
@@ -182,7 +172,7 @@ export class LlmService {
     const human = extractStateChangesHumanPrompt(state, narration);
 
     try {
-      // Fase 0 (doc 27): mesmo prompt/validador/fallback, via `resolveJson`.
+      // Resolve JSON estruturado via `resolveJson` com validação e fallback.
       const healed = await this.structuredResolver.resolveJson({
         agent: 'Extrator:Estado',
         turn: state.turnNumber,
@@ -272,12 +262,12 @@ export class LlmService {
   }
 
   async summarizeMemory(longTermSummary: string | undefined, oldestTurns: string[], turn = 0): Promise<string> {
-    // Fase 4 (doc 27): delega ao `MemoryService` (mesmos prompts, zero mudança).
+    // Delega ao `MemoryService` mantendo os prompts de consolidação.
     return this.memoryService.summarizeMemory(longTermSummary, oldestTurns, turn);
   }
 
   async updateWorldContext(currentContext: string, lastNarration: string, turn = 0): Promise<string> {
-    // Fase 4 (doc 27): delega ao `MemoryService` (mesmos prompts, zero mudança).
+    // Delega ao `MemoryService` mantendo os prompts de consolidação.
     return this.memoryService.updateWorldContext(currentContext, lastNarration, turn);
   }
 

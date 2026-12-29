@@ -20,7 +20,7 @@
       <div class="loc-row__header">
         <mat-form-field appearance="outline" class="field field--grow">
           <mat-label>Nome</mat-label>
-          <input matInput [(ngModel)]="loc.name" placeholder="Ex: Taverna do Dragão" />
+          <input matInput [ngModel]="loc.name" (ngModelChange)="onLocationNameChange(loc, $event)" placeholder="Ex: Taverna do Dragão" />
         </mat-form-field>
         <button mat-icon-button color="warn" type="button" (click)="removeLocation(i)" aria-label="Remover lugar">
           <mat-icon>delete</mat-icon>

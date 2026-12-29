@@ -71,7 +71,7 @@ describe('normalizeWorldTemplate', () => {
     expect(result.characters[0]!.inventory).toEqual(['Espada']);
   });
 
-  // Doc 27, Fase 0 — slugify compartilhado (re-export), bug de diacríticos corrigido.
+  // Slugify compartilhado com normalização correta de diacríticos.
   it('slugify remove diacríticos (Sótão -> sotao)', () => {
     expect(slugify('Sótão')).toBe('sotao');
     expect(slugify('Taverna do Dragão')).toBe('taverna-do-dragao');

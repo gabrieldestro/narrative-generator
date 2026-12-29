@@ -1,9 +1,9 @@
-import { Component, Input } from '@angular/core';
-import type { Character } from '../../../../core/models/character.model';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 @Component({
   selector: 'ng-inventory-panel',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './inventory-panel.component.html',
   styleUrl: './inventory-panel.component.scss'
 })

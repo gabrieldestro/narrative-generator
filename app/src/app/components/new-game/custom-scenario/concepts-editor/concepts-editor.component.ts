@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -24,6 +24,7 @@ import { EnrichButtonComponent } from '../enrich-button/enrich-button.component'
     MatDividerModule,
     EnrichButtonComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './concepts-editor.component.html',
 })
 export class ConceptsEditorComponent {
@@ -53,6 +54,6 @@ export class ConceptsEditorComponent {
   }
 
   private emit(): void {
-    this.conceptsChange.emit(this.concepts);
+    this.conceptsChange.emit([...this.concepts]);
   }
 }

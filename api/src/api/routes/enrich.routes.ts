@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify';
-import type { EnrichController } from '../controllers/EnrichController.js';
+import type { EnrichController, EnrichRequestBody } from '../controllers/EnrichController.js';
 
 export function registerEnrichRoutes(fastify: FastifyInstance, enrichController: EnrichController) {
   // Enriquecer um campo do formulário de cenário customizado via LLM
-  fastify.post('/api/games/enrich', {
+  fastify.post<{ Body: EnrichRequestBody }>('/api/games/enrich', {
     schema: {
       body: {
         type: 'object',
@@ -16,5 +16,5 @@ export function registerEnrichRoutes(fastify: FastifyInstance, enrichController:
         },
       },
     },
-  }, (req: any, reply) => enrichController.enrich(req, reply));
+  }, (req, reply) => enrichController.enrich(req, reply));
 }

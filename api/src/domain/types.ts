@@ -32,7 +32,7 @@ export interface WorldConcept {
 
 export type CharacterStatus = 'active' | 'dead' | 'lost';
 
-// Doc 27, Fase 0 — vitalidade mínima narrativa (sem RPG). Opcional p/ compat.
+// Vitalidade mínima narrativa (sem ficha numérica). Opcional para compatibilidade.
 export type Vitality = 'ileso' | 'ferido' | 'grave' | 'caído';
 
 export type ActionType = 'observe' | 'speak' | 'attack' | 'sneak' | 'use_item' | 'interact' | 'flee' | 'free';
@@ -60,8 +60,8 @@ export interface Character {
   currentLocation?: string; // Local/ambiente atual onde o personagem se encontra
   inventory?: string[]; // Itens carregados pelo personagem
   status?: CharacterStatus; // Controle de ciclo de vida
-  vitality?: Vitality; // Doc 27, Fase 0 — default 'ileso', opcional p/ compat
-  conditions?: string[]; // Doc 27 — condições livres visíveis (max 3), ex: ["tornozelo torcido"]
+  vitality?: Vitality; // Default 'ileso', opcional para compatibilidade retroativa
+  conditions?: string[]; // Condições livres visíveis (max 3), ex: ["tornozelo torcido"]
 }
 
 // Template de personagem usado em arquivos de mundo e cenários customizados
@@ -275,9 +275,9 @@ export interface GameState extends WorldConfig {
   locations?: Location[]; // Lista de localizações do mundo atual
   lastSceneLocation?: string; // Local em que a descrição de cenário foi apresentada pela última vez
   concepts?: WorldConcept[]; // Lista de conceitos abstratos do mundo atual
-  events?: ActionEvent[]; // Doc 27 — ledger factual, append-only em disco
-  nextSeq?: number; // Doc 27 — próximo seq monotônico dos events
-  factSheet?: FactSheet; // Doc 27, Fase 4 — memória factual (§8.1), replace por cena
+  events?: ActionEvent[]; // Ledger factual, append-only em disco
+  nextSeq?: number; // Próximo seq monotônico dos events
+  factSheet?: FactSheet; // Memória factual consolidada por cena
 }
 
 // Versão do schema de save. Incremente quando `GameState` ou a estrutura do save mudar de forma incompatível

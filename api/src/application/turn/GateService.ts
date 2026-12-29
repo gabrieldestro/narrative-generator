@@ -5,13 +5,13 @@ import { validateGateRulings, normalizeGateRulings } from "../shared/selfHealing
 import { GATE_FORMAT_SPEC, GATE_SYSTEM_PROMPT, gateHumanPrompt } from "../../domain/prompts/gate.js";
 
 /**
- * Árbitro de percepção (doc 27, Fase 3 — §4.3/§6.5).
+ * Árbitro de percepção: decide quais personagens perceberam a ação e por qual canal.
  * 1 chamada batch por step; decide QUEM pode reagir. Negado nem vê a ação.
  * Fail-closed: combinação inválida (`allow=true` + `channel=none`) vira
  * negação; falha total após repair → fallback determinístico.
  */
 export class GateService {
-  /** Temp por função (§3): gate `0.0` (mesma ressalva de factory do árbitro). */
+  /** Temperatura determinística (`0.0`) para decisões consistentes de percepção. */
   readonly temperature = 0.0;
 
   constructor(
@@ -61,7 +61,7 @@ export class GateService {
   }
 
   /**
-   * Fallback determinístico (exceção documentada de fail-safe, §4.3 item 2):
+   * Fallback determinístico (fail-safe quando o LLM falha):
    * permite mesmo-local (`saw`) + `isTarget`/`ownsItem` (`stake`).
    * Único `if` de local do plano — só quando o gate falha, nunca trava o step.
    */

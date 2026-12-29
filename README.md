@@ -1,11 +1,12 @@
 # Gerador Narrativo com IA
 
-Motor narrativo de RPG multi-agentes (Narrador, Árbitro, NPCs) com frontend Angular + API Fastify + LLMs locais (ex: Gemma 4B via LM Studio).
+Motor narrativo de RPG multi-agentes (Narrador, Árbitro, Gate de Percepção, Extratores e NPCs) com frontend Angular 20 + API Fastify + LLMs locais (ex: Gemma 4B via LM Studio ou Ollama).
 
 ```
 narrative_generator_with_ai/
-├── api/          Backend Fastify (TypeScript)
-└── app/          Frontend Angular 20
+├── api/          Backend Fastify (TypeScript ESM)
+├── app/          Frontend Angular 20 + Material 20
+└── docs/         Documentação de arquitetura e decisões
 ```
 
 ---
@@ -14,10 +15,23 @@ narrative_generator_with_ai/
 
 | Camada | Tecnologia |
 |--------|-----------|
-| Frontend | Angular 20, Angular Material, Signals |
-| Backend | Node.js + TypeScript ESM, Fastify (REST + SSE) |
-| IA | LangChain (`@langchain/openai`, `@langchain/core`) |
-| Testes | Vitest (Unitários, Integração, E2E) |
+| Frontend | Angular 20 (standalone, Signals, `OnPush`), Angular Material 20 |
+| Backend | Node.js + TypeScript ESM (`moduleResolution: "nodenext"`), Fastify 5, Pino |
+| IA | LangChain (`@langchain/openai`, `@langchain/core`) com pool isolado por campanha |
+| Testes | Vitest (Backend: unitários, integração, E2E) e Karma/Jasmine (Frontend) |
+
+---
+
+## Variáveis de Ambiente (`api/.env`)
+
+| Variável | Padrão | Descrição |
+|----------|--------|-----------|
+| `OPENAI_API_BASE` | `http://localhost:1234/v1` | URL base compatível com OpenAI API |
+| `OPENAI_API_MODEL` | `gemma-4b` | Modelo LLM padrão |
+| `OPENAI_API_KEY` | `lm-studio` | Chave/token de autenticação do provedor LLM |
+| `LOG_LEVEL` | `info` | Nível do Pino (`trace`, `debug`, `info`, `warn`, `error`, `fatal`) |
+| `LOG_FILE` | `logs/app.log` | Caminho do arquivo de log estruturado |
+| `LOG_CONSOLE_PRETTY` | `true` | Formatação colorida no terminal (`false` para JSON puro) |
 
 ---
 
@@ -38,7 +52,7 @@ npm run dev:api
 npm run start:api
 ```
 
-Servidor em `http://localhost:3000`.
+Servidor disponível em `http://localhost:3000`.
 
 ### Frontend (Angular)
 
@@ -47,18 +61,18 @@ cd app
 ng serve
 ```
 
-Acessar `http://localhost:4200`.
+Aplicação disponível em `http://localhost:4200`.
 
 ### CLI (console interativo)
 
-Roda o `GameEngine` diretamente no terminal com `ConsoleInput`/`ConsoleOutput`, executando o loop completo de turnos com input do jogador, reflexão de NPCs, arbiter e narração via LLM.
+Executa o `CliGameRunner` no terminal com `ConsoleInput`/`ConsoleOutput`, rodando o loop faseado completo de turnos e comandos administrativos.
 
 ```bash
 cd api
 npm start
 ```
 
-Comandos disponíveis durante o jogo: `/help`, `/status`, `/map`, `/add-item`, `/remove-item`, `/add-char`, `/remove-char`, `/add-location`, `/remove-location`, `/extract`, `/extract-char`.
+Comandos disponíveis durante o jogo: `/help`, `/observe`, `/narrate`, `/status` (`/chars`), `/map`, `/concepts`, `/add-item`, `/remove-item`, `/add-char`, `/remove-char`, `/add-location`, `/remove-location`, `/add-concept`, `/remove-concept`, `/extract`, `/extract-char`.
 
 ---
 
@@ -67,45 +81,46 @@ Comandos disponíveis durante o jogo: `/help`, `/status`, `/map`, `/add-item`, `
 | Método | Rota | Descrição |
 |--------|------|-----------|
 | `GET` | `/api/worlds` | Lista templates de mundo |
-| `POST` | `/api/games/new` | Inicia nova sessão |
-| `POST` | `/api/games/:id/turn/start` | Inicia turno: 1 ação + reações, ator por rotação (sem `playerText`, avança NPC) |
-| `POST` | `/api/games/:id/turn/:turnId/react` | Resolve 1 reator (repetir até `reactionsDone`) |
-| `POST` | `/api/games/:id/turn/:turnId/arbiter` | Julga ação + reações |
-| `POST` | `/api/games/:id/turn/:turnId/narrate` | Prosa do fato julgado |
-| `POST` | `/api/games/:id/turn/:turnId/finish` | Commit + checkpoint (devolve `nextActor`/`awaitingPlayer`) |
-| `GET` | `/api/games/:id/turn/:turnId/status` | Fase + acumulados (resume) |
-| `POST` | `/api/games/:id/turn/:turnId/cancel` | Cancela turno aberto |
-| `GET` | `/api/games/:id/state` | Estado atual da sessão |
+| `POST` | `/api/worlds` | Salva cenário customizado como template reutilizável |
+| `POST` | `/api/games/new` | Inicia nova campanha (`template` ou `custom`) |
+| `POST` | `/api/games/:sessionId/turn/start` | Inicia turno: ação + d20 + gate (sem `playerText`, avança NPC) |
+| `POST` | `/api/games/:sessionId/turn/:turnId/react` | Resolve 1 reator da fila |
+| `POST` | `/api/games/:sessionId/turn/:turnId/arbiter` | Julga ação + reações |
+| `POST` | `/api/games/:sessionId/turn/:turnId/narrate` | Gera prosa do fato julgado |
+| `POST` | `/api/games/:sessionId/turn/:turnId/finish` | Commit + novo checkpoint imutável + próximo ator |
+| `GET` | `/api/games/:sessionId/turn/:turnId/status` | Consulta fase e acumulados parciais |
+| `POST` | `/api/games/:sessionId/turn/:turnId/cancel` | Cancela turno aberto |
+| `PUT` | `/api/games/:sessionId/settings` | Atualiza settings da campanha no escopo isolado |
+| `POST` | `/api/games/:sessionId/observe` | Observa/detalha cena sem avançar o turno |
+| `POST` | `/api/games/:sessionId/narrate` | Narração declarada pelo jogador sem avançar o turno |
+| `POST` | `/api/games/:sessionId/command` | Executa comando administrativo |
+| `GET` | `/api/games/:sessionId/state` | Consulta estado atual da sessão |
+| `POST` | `/api/games/enrich` | Enriquece ou resume campo de cenário customizado via LLM |
+| `GET` | `/api/saves` | Lista partidas salvas (mais recente por campanha; `?all=true` lista todos) |
+| `GET` | `/api/saves/:rootId/history` | Lista histórico completo de checkpoints da campanha |
+| `GET` | `/api/saves/:sessionId` | Retorna bundle completo de um checkpoint |
+| `POST` | `/api/saves/prune` | Poda checkpoints antigos mantendo o mais recente |
+| `DELETE` | `/api/saves/:sessionId` | Apaga um checkpoint específico |
+| `DELETE` | `/api/saves/campaign/:rootId` | Apaga todos os checkpoints de uma campanha |
 
 ---
 
-## Benchmark de Performance
+## Qualidade e Suíte de Testes
 
-Executa N turnos simulados (ação do jogador hardcoded) sem LLM real, gerando relatório a partir do log `logs/llm_calls.jsonl`.
+### Backend (`api/`)
 
 ```bash
 cd api
 
-# 5 turnos (padrão)
-npm run benchmark
+# Typecheck + testes unitários (347 testes em 47 arquivos, sem LLM)
+npm run verify
 
-# 10 turnos
-npm run benchmark:10
-```
-
-Saída: relatório detalhado em `logs/benchmark_report.json` com estatísticas de latência, tokens e chamadas LLM.
-
----
-
-## Suíte de Testes
-
-### Backend
-
-```bash
-cd api
-
-# Unitários (60 testes, sem LLM)
+# Apenas testes unitários
 npm test
+
+# Lint e formatação
+npm run lint
+npm run format:check
 
 # Cobertura
 npm run test:coverage
@@ -117,16 +132,19 @@ npm run test:integration
 npm run test:e2e
 ```
 
-Os testes estão divididos em 3 configurações:
-- `vitest.config.ts` — Unitários (~2s)
-- `vitest.integration.config.ts` — Integração com LLM (~5-10min)
-- `vitest.e2e.config.ts` — E2E com LLM Juiz (~10min)
-
-### Frontend
+### Frontend (`app/`)
 
 ```bash
 cd app
-ng test
+
+# Build de produção
+npm run build
+
+# Lint
+npm run lint
+
+# Testes unitários (58 testes)
+npx ng test --watch=false --browsers=ChromeHeadless
 ```
 
 ---
@@ -134,22 +152,26 @@ ng test
 ## Estrutura do Projeto
 
 ```
-api/                          Backend (Clean Architecture)
+api/                                  Backend (Clean Architecture / Ports & Adapters)
 ├── src/
-│   ├── domain/               Entidades e interfaces
-│   ├── application/          Casos de uso (GameEngine, LlmService, NPCs)
-│   ├── infrastructure/       Adaptadores (HTTP, console, persistência)
-│   └── benchmark/            Scripts de performance
-├── worlds/                   Templates de mundo (JSON)
+│   ├── api/                          Controllers e rotas Fastify (setup, turn, saves, admin, enrich)
+│   ├── application/
+│   │   ├── admin/                    AdminCommandService (registry de comandos)
+│   │   ├── characters/               CharacterService (reflexão de NPCs)
+│   │   ├── session/                  GameService, SessionFactory, CheckpointService, SessionScopeStore
+│   │   ├── setup/                    EnrichService
+│   │   ├── shared/                   LlmClient, LlmService, LlmModelPool, StructuredResolver, selfHealing/
+│   │   ├── turn/                     TurnService, TurnStore, TurnRotationPolicy, Arbiter/Gate/Narrator/Memory, extractors/
+│   │   └── world/                    WorldService, WorldStatePatcher
+│   ├── domain/                       Tipos, ports, NullLogger, prompts/ modularizados, utils/
+│   └── infrastructure/               persistence/ (repositórios + _index.json), logging/ (Pino + JSONL assíncrono), console/ (CliGameRunner)
+├── worlds/                           Templates de mundo (JSON)
 └── package.json
 
-app/                          Frontend Angular
+app/                                  Frontend Angular 20
 ├── src/app/
-│   ├── core/                 Serviços e guards
-│   ├── design-system/        Tokens, tema, componentes de UI
-│   ├── features/             Páginas (new-game, game, settings)
-│   └── shared/               Modelos e utilitários
+│   ├── components/                   Telas e subcomponentes (new-game, game, history, settings)
+│   ├── core/                         Serviços (ApiService, GameStateService, TurnRunnerService, SettingsService, LoggingService), guards, tokens, models
+│   └── shared/                       Design system (tokens.scss, theme.scss), componentes reutilizáveis
 └── package.json
 ```
-
-

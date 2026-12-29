@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { GameStateService } from '../../../core/services/game-state.service';
 import { CharacterSheetComponent } from './character-sheet/character-sheet.component';
 import { InventoryPanelComponent } from './inventory/inventory-panel.component';
@@ -14,6 +14,7 @@ import { ConceptsPanelComponent } from './concepts/concepts-panel.component';
     MapGraphComponent,
     ConceptsPanelComponent
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './character-panel.component.html',
   styleUrl: './character-panel.component.scss'
 })

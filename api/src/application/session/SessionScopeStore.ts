@@ -4,7 +4,7 @@ import type { LlmService } from '../shared/LlmService.js';
 import type { CharacterService } from '../characters/CharacterService.js';
 
 /**
- * Ramo de serviços de UMA campanha (F2, doc 31): cada escopo tem seu
+ * Ramo de serviços de uma campanha: cada escopo tem seu
  * orquestrador + `LlmService` + `CharacterService` construídos com os
  * settings da campanha. Services continuam singletons como código, mas o
  * estado (settings + snapshots) vive aqui, chaveado por `rootId`.
@@ -120,24 +120,27 @@ export class SessionScopeStore {
   }
 
   /**
-   * Evicção defensiva (anti-vazamento do singleton). NOTA F2: o `prune`
-   * automático só deve ser ligado (timer) após a F4 persistir settings no
-   * bundle — hoje evictar perde customizações (reload voltaria a defaults).
-   * Até lá, `prune()` é manual/opcional e nunca apaga a última escrita
-   * recente: remove por TTL e, acima de `maxScopes`, os mais antigos.
+   * Evicção defensiva para limitar crescimento em memória: remove escopos
+   * inativos por TTL e, acima de `maxScopes`, os mais antigos primeiro.
+   * Escopos listados em `protectedRootIds` (ex.: campanhas com turno aberto)
+   * nunca são evictados.
    */
-  prune(now = Date.now()): string[] {
+  prune(now = Date.now(), protectedRootIds?: ReadonlySet<string>): string[] {
     const { ttlMs = Number.POSITIVE_INFINITY, maxScopes = Number.POSITIVE_INFINITY } = this.options;
     const evicted: string[] = [];
     for (const [id, scope] of this.scopes) {
+      if (protectedRootIds?.has(id)) continue;
       if (now - scope.updatedAt > ttlMs) {
         this.scopes.delete(id);
         evicted.push(id);
       }
     }
     if (this.scopes.size > maxScopes) {
-      const byAge = [...this.scopes.entries()].sort((a, b) => a[1].updatedAt - b[1].updatedAt);
-      for (let i = 0; i < byAge.length - maxScopes; i++) {
+      const byAge = [...this.scopes.entries()]
+        .filter(([id]) => !protectedRootIds?.has(id))
+        .sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+      const excess = this.scopes.size - maxScopes;
+      for (let i = 0; i < Math.min(excess, byAge.length); i++) {
         this.scopes.delete(byAge[i]![0]);
         evicted.push(byAge[i]![0]);
       }

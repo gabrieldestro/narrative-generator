@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, effect } from '@angular/core';
+import { Component, Input, Output, EventEmitter, ChangeDetectionStrategy } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
@@ -35,11 +35,30 @@ export interface CustomScenarioData {
     PlacesEditorComponent,
     ConceptsEditorComponent,
   ],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './custom-scenario.component.html',
   styleUrl: './custom-scenario.component.scss',
 })
 export class CustomScenarioComponent {
-  @Input() baseTemplate: WorldTemplate | null = null;
+  private _baseTemplate: WorldTemplate | null = null;
+
+  @Input()
+  get baseTemplate(): WorldTemplate | null {
+    return this._baseTemplate;
+  }
+  set baseTemplate(tpl: WorldTemplate | null) {
+    this._baseTemplate = tpl;
+    if (tpl) {
+      this.narrativeStyle = tpl.narrativeStyle ?? '';
+      this.writingStyle = tpl.writingStyle ?? '';
+      this.worldContext = tpl.worldContext ?? '';
+      this.characters = structuredClone(tpl.characters ?? []) as CharacterTemplate[];
+      this.locations = structuredClone(tpl.locations ?? []) as Location[];
+      this.concepts = structuredClone(tpl.concepts ?? []) as WorldConcept[];
+      this.submitted = false;
+    }
+  }
+
   @Output() createCustom = new EventEmitter<CustomScenarioData>();
   @Output() cancelCustom = new EventEmitter<void>();
 
@@ -74,21 +93,6 @@ export class CustomScenarioComponent {
 
   // Contexto usado pelos botões "Enrich" (sempre reflete o estado atual do formulário).
   getContext = (): WorldTemplate | null => this.buildWorldTemplate();
-
-  constructor() {
-    effect(() => {
-      const tpl = this.baseTemplate;
-      if (tpl) {
-        this.narrativeStyle = tpl.narrativeStyle ?? '';
-        this.writingStyle = tpl.writingStyle ?? '';
-        this.worldContext = tpl.worldContext ?? '';
-        this.characters = structuredClone(tpl.characters ?? []) as CharacterTemplate[];
-        this.locations = structuredClone(tpl.locations ?? []) as Location[];
-        this.concepts = structuredClone(tpl.concepts ?? []) as WorldConcept[];
-        this.submitted = false;
-      }
-    });
-  }
 
   onSubmit(): void {
     this.submitted = true;

@@ -1,9 +1,9 @@
 import type { GameState } from "../../types.js";
 
 /**
- * Prompts do extrator de movimento (doc 27, Fase 2 — §6.2).
+ * Prompts do extrator de movimento entre locais.
  * Só deslocamento entre locais EXISTENTES; nome desconhecido não é criado
- * aqui (vai para `pendingMoves` na fusão — cena-extrator na Fase 4).
+ * aqui (vai para `pendingMoves` na fusão e é reavaliado após o cena-extrator).
  */
 
 export const MOVEMENT_FORMAT_SPEC =

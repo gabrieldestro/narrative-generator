@@ -3,19 +3,10 @@ import { SystemMessage, HumanMessage, type BaseMessage } from "@langchain/core/m
 import type { GameSettings } from "../../../domain/types.js";
 import { DEFAULT_SETTINGS } from "../../../domain/types.js";
 import type { ILogger } from "../../../domain/ports.js";
+import { nullLogger } from "../../../domain/NullLogger.js";
 import type { LlmCallLogger } from "../../../infrastructure/logging/LlmCallLogger.js";
 import { classifyLlmError } from "./LlmErrorClassifier.js";
 import { jsonRepairSystemPrompt, jsonRepairHumanPrompt } from "../../../domain/prompts/game.js";
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
 
 export function tryParseJson(raw: string): unknown | undefined {
   const stripped = raw.replace(/```(?:json)?\s*([\s\S]*?)```/gi, '$1').trim();
@@ -74,7 +65,7 @@ export class SelfHealingService {
     settings: Partial<GameSettings> = {},
   ) {
     this.settings = { ...DEFAULT_SETTINGS, ...settings };
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   async invokeWithRetry(options: InvokeWithRetryOptions): Promise<string> {

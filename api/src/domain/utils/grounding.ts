@@ -25,7 +25,7 @@ export function significantTokens(term: string): string[] {
 
 /**
  * Retorna true se o termo está "grounded" na narração.
- * Critério leniente da Fase 0: TODOS os tokens significativos do termo
+ * Critério de grounding lexical: TODOS os tokens significativos do termo
  * aparecem na narração normalizada (substring). Termo vazio → false.
  */
 export function isGroundedTerm(term: string, narration: string): boolean {

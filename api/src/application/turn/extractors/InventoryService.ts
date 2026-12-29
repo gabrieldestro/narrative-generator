@@ -10,13 +10,13 @@ import {
 } from "../../../domain/prompts/extractors/inventory.js";
 
 /**
- * Extrator de inventário (doc 27, Fase 2 — §6.2/§7.2).
+ * Extrator de inventário: detecta itens pegos ou perdidos na narração.
  * Só roda o LLM com sinal (`hasSignal`); grounding estrito + allowlist de
  * nomes vivem na fusão (`WorldService.applyStepUpdates`).
  */
 export class InventoryService extends ExtractorBase<InventoryDelta> {
   readonly formatSpec = INVENTORY_FORMAT_SPEC;
-  /** Temp por função (§3): extratores `0.0-0.2` (mesma ressalva de factory do árbitro). */
+  /** Temperatura baixa (`0.0-0.2`) para extração determinística de JSON. */
   readonly temperature = 0.0;
 
   constructor(

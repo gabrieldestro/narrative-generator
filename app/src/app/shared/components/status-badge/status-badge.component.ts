@@ -1,10 +1,11 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 
 export type BadgeType = 'success' | 'warning' | 'error' | 'info';
 
 @Component({
   selector: 'ng-status-badge',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './status-badge.component.html',
   styleUrl: './status-badge.component.scss'
 })

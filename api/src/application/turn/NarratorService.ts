@@ -1,26 +1,17 @@
 import type { GameState, GameSettings, StepResolution } from "../../domain/types.js";
 import type { ILogger } from "../../domain/ports.js";
+import { nullLogger } from "../../domain/NullLogger.js";
 import type { LlmCallLogger } from "../../infrastructure/logging/LlmCallLogger.js";
 import type { LlmContentLogger } from "../../infrastructure/logging/LlmContentLogger.js";
 import type { LlmClient } from "../shared/LlmClient.js";
 import type { SelfHealingService } from "../shared/selfHealing/SelfHealingService.js";
 import { stepNarratorSystemPrompt, stepNarratorHumanPrompt } from "../../domain/prompts/narrator.js";
 
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
-
 /**
  * Narrador: dono de `narrateStep` (1-2 parágrafos sobre 1 fato).
  */
 export class NarratorService {
-  /** Temp por função (§3): narrador `0.7-0.8` (mesma ressalva de factory do árbitro). */
+  /** Temperatura mais criativa (`0.7`) para fluidez narrativa. */
   readonly temperature = 0.7;
   private settings: GameSettings;
   private readonly appLogger: ILogger;
@@ -32,7 +23,7 @@ export class NarratorService {
     private readonly callLogger?: LlmCallLogger,
     appLogger?: ILogger,
     private readonly contentLogger?: LlmContentLogger,
-    /** `LlmService.summarizeMemory` ligado — vira `MemoryService` na Fase 4. */
+    /** Callback de sumarização para manter o histórico dentro da janela de memória. */
     private readonly summarizeMemory?: (
       longTermSummary: string | undefined,
       oldestTurns: string[],
@@ -40,7 +31,7 @@ export class NarratorService {
     ) => Promise<string>,
   ) {
     this.settings = { ...settings };
-    this.appLogger = appLogger ?? new NullLogger();
+    this.appLogger = appLogger ?? nullLogger;
   }
 
   public updateSettings(settings: GameSettings): void {

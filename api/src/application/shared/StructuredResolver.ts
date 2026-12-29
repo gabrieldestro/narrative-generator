@@ -18,7 +18,7 @@ export interface ResolveJsonOptions {
 }
 
 /**
- * Saída estruturada atrás de interface fina (doc 27, Fase 0 — §7.2).
+ * Saída estruturada atrás de interface fina com reparo automático de JSON.
  * JSON puro via prompt é o default do MVP; tool-call futuro = outra
  * implementação desta interface, sem tocar orquestrador nem validadores.
  */

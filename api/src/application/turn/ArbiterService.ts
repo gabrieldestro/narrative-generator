@@ -17,9 +17,7 @@ import {
  * `LlmService.arbitrateLogic`).
  */
 export class ArbiterService {
-  /** Temp por função (§3): árbitro/extratores `0.0-0.2`. Aplicação real exige
-   * factory `(temp)=>model` — o modelo compartilhado atual (server.ts, 0.7)
-   * não honra temp por chamada no backend LM Studio (validar antes da Fase 3). */
+  /** Temperatura baixa (`0.1`) para determinismo nas decisões do árbitro. */
   readonly temperature = 0.1;
 
   constructor(

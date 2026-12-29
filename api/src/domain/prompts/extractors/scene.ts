@@ -1,7 +1,7 @@
 import type { GameState } from "../../types.js";
 
 /**
- * Prompts do cena-extrator (doc 27, Fase 4 — §6.3).
+ * Prompts do cena-extrator (novos locais, NPCs, mortes, perdas e curas).
  * Roda 1x por turno (fim de cena): locais/NPCs novos, morte/perda e cura
  * narrativa explícita. Nunca aceita `id` do LLM (engine slugifica).
  */

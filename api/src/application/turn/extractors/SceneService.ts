@@ -10,7 +10,7 @@ import {
 } from "../../../domain/prompts/extractors/scene.js";
 
 /**
- * Cena-extrator (doc 27, Fase 4 — §6.3/§7.2).
+ * Cena-extrator: extrai novos locais, NPCs, mortes, perdas e curas no fim de cena.
  * Roda fora do caminho crítico (1x por turno, fim de cena). Grounding +
  * evidência de morte/perda + slug de `id` vivem na fusão
  * (`WorldService.applySceneUpdates`).

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { WorldService } from "../WorldService.js";
-import type { GameState, Character, Location } from "../../../domain/types.js";
+import type { GameState } from "../../../domain/types.js";
 import type { LlmService } from "../../shared/LlmService.js";
 
 describe("WorldService", () => {

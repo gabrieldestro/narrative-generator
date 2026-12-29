@@ -1,30 +1,20 @@
 import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
 import { SystemMessage, HumanMessage } from "@langchain/core/messages";
 import type { ILogger } from "../../domain/ports.js";
+import { nullLogger } from "../../domain/NullLogger.js";
 import type { LlmCallLogger } from "../../infrastructure/logging/LlmCallLogger.js";
 import type { LlmContentLogger } from "../../infrastructure/logging/LlmContentLogger.js";
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
 
 export interface LlmInvokeOptions {
   agent?: string;
   turn?: number;
   attempt?: number;
-  /** Temperatura por chamada (doc 27, §3). Nem todo backend honra por invoke
-   * (ex: LM Studio) — a Fase 1 valida se precisa de factory `(temp)=>model`. */
+  /** Temperatura por chamada (nem todo backend honra por invoke, ex.: LM Studio). */
   temperature?: number;
 }
 
 /**
- * Wrapper fino sobre o `BaseChatModel` (doc 27, Fase 0 — §7.2).
+ * Wrapper fino sobre o `BaseChatModel`.
  * Único dono do modelo dentro do pacote `llm/`; agentes nunca chamam
  * `llm.invoke` direto. Preserva os loggers existentes (`LlmCallLogger` +
  * `LlmContentLogger`) com o mesmo comportamento do `LlmService.invokePrompts`.
@@ -38,7 +28,7 @@ export class LlmClient {
     appLogger?: ILogger,
     private readonly contentLogger?: LlmContentLogger,
   ) {
-    this.appLogger = appLogger ?? new NullLogger();
+    this.appLogger = appLogger ?? nullLogger;
   }
 
   async invoke(systemPrompt: string, humanPrompt: string, opts: LlmInvokeOptions = {}): Promise<string> {

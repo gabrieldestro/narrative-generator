@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ApiService } from './api.service';
+import { API_BASE_URL } from '../tokens/api-base-url.token';
 import type { SavedGameSummary, SessionBundle } from '../models/session-save.model';
 import type { GameState } from '../models/game-state.model';
 
@@ -100,5 +101,24 @@ describe('ApiService (saves)', () => {
     req.flush(null);
 
     expect(completed).toBe(true);
+  });
+
+  it('should allow overriding API_BASE_URL via DI', () => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: API_BASE_URL, useValue: 'https://custom-host.local/v1' },
+      ],
+    });
+    const customApi = TestBed.inject(ApiService);
+    const customHttpMock = TestBed.inject(HttpTestingController);
+
+    customApi.listWorlds().subscribe();
+    const req = customHttpMock.expectOne('https://custom-host.local/v1/worlds');
+    expect(req.request.method).toBe('GET');
+    req.flush([]);
+    customHttpMock.verify();
   });
 });

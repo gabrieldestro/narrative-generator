@@ -1,40 +1,30 @@
 import { randomUUID } from 'crypto';
-import type { GameState, GameSettings, NpcDecision, DiceRoll, GateChannel, TurnStep } from "../../domain/types.js";
-import { DEFAULT_SETTINGS } from "../../domain/types.js";
-import type { IUserInput, IOutputWriter, ILogger } from "../../domain/ports.js";
-import { TurnStore, TurnError } from "../turn/TurnStore.js";
-import type { SessionScopeStore } from "./SessionScopeStore.js";
-import type { IStateRepository } from "../../infrastructure/persistence/JsonStateRepository.js";
-import type { LlmService } from "../shared/LlmService.js";
-import { applyLlmConnection } from "../shared/LlmConnection.js";
-import type { BaseChatModel } from "@langchain/core/language_models/chat_models";
-import type { SessionFactory } from "./SessionFactory.js";
-import type { CharacterService } from "../characters/CharacterService.js";
-import type { TurnService } from "../turn/TurnService.js";
-import { WorldService } from "../world/WorldService.js";
-import { AdminCommandService } from "../admin/AdminCommandService.js";
+import type { GameState, GameSettings, NpcDecision, DiceRoll, GateChannel, TurnStep } from '../../domain/types.js';
+import { DEFAULT_SETTINGS } from '../../domain/types.js';
+import type { IOutputWriter, ILogger } from '../../domain/ports.js';
+import { nullLogger } from '../../domain/NullLogger.js';
+import { TurnStore, TurnError } from '../turn/TurnStore.js';
+import type { SessionScopeStore } from './SessionScopeStore.js';
+import type { LlmService } from '../shared/LlmService.js';
+import type { CharacterService } from '../characters/CharacterService.js';
+import type { TurnService } from '../turn/TurnService.js';
+import { WorldService } from '../world/WorldService.js';
 
-class DummyInput implements IUserInput {
-  async question(_prompt: string): Promise<string> {
-    return "";
-  }
-  close(): void {}
-}
+const noopOutput: IOutputWriter = {
+  write(_text: string): void {},
+  writeLine(_text: string): void {},
+  clear(): void {},
+};
 
-class DummyOutput implements IOutputWriter {
-  write(_text: string): void {}
-  writeLine(_text: string): void {}
-  clear(): void {}
-}
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
+export interface GameServiceDeps {
+  llmService?: LlmService | undefined;
+  characterService?: CharacterService | undefined;
+  worldService?: WorldService | undefined;
+  orchestrator?: TurnService | undefined;
+  scopeStore?: SessionScopeStore | undefined;
+  settings?: Partial<GameSettings> | undefined;
+  logger?: ILogger | undefined;
+  output?: IOutputWriter | undefined;
 }
 
 export interface StartTurnResult {
@@ -85,64 +75,40 @@ export interface FinishTurnResult {
 
 export class GameService {
   private settings: GameSettings;
+  private readonly llmService?: LlmService | undefined;
+  private readonly characterService?: CharacterService | undefined;
   private readonly worldService: WorldService;
-  private readonly input: IUserInput;
+  private readonly orchestrator?: TurnService | undefined;
+  private readonly scopeStore?: SessionScopeStore | undefined;
   private readonly output: IOutputWriter;
   private readonly logger: ILogger;
-  private readonly adminCommandService: AdminCommandService;
-  /** Saga de turnos em memória, sem TTL (1 turno aberto/sessão). */
   private readonly turnStore = new TurnStore();
   /** Cursor da rotação automática: último ator por sessão (memória). */
   private readonly lastActorBySession = new Map<string, string>();
 
-  constructor(
-    input?: IUserInput,
-    output?: IOutputWriter,
-    private readonly repository?: IStateRepository,
-    private readonly llmService?: LlmService,
-    private readonly characterService?: CharacterService,
-    private readonly sessionFactory?: SessionFactory,
-    settings: Partial<GameSettings> = {},
-    worldService?: WorldService,
-    logger?: ILogger,
-    adminCommandService?: AdminCommandService,
-    private readonly orchestrator?: TurnService,
-    private readonly llmModel?: BaseChatModel,
-    /** F2 (doc 31): ausente = caminho legado global (CLI/testes antigos). */
-    private readonly scopeStore?: SessionScopeStore,
-  ) {
-    this.input = input ?? new DummyInput();
-    this.output = output ?? new DummyOutput();
-    this.settings = { ...DEFAULT_SETTINGS, ...settings };
-    this.worldService = worldService ?? new WorldService(this.llmService!);
-    this.logger = logger ?? new NullLogger();
-    this.adminCommandService = adminCommandService ?? new AdminCommandService(this.worldService, this.llmService, this.logger);
-    if (this.llmModel) {
-      applyLlmConnection(this.llmModel, this.settings);
-    }
+  constructor(deps: GameServiceDeps = {}) {
+    this.llmService = deps.llmService;
+    this.characterService = deps.characterService;
+    this.orchestrator = deps.orchestrator;
+    this.scopeStore = deps.scopeStore;
+    this.output = deps.output ?? noopOutput;
+    this.settings = { ...DEFAULT_SETTINGS, ...deps.settings };
+    this.logger = deps.logger ?? nullLogger;
+    this.worldService = deps.worldService ?? new WorldService(this.llmService!, this.logger);
   }
 
   /**
-   * F2 (doc 31): settings de gameplay por campanha. Com `scopeStore`, o
-   * merge é síncrono dentro do escopo do `rootId` (elimina R2/R3) e o grafo
-   * da campanha é reconstruído. Sem store (CLI/testes legados), mantém o
-   * comportamento global anterior.
+   * Atualiza settings da campanha no escopo isolado do `rootId` (merge
+   * síncrono copy-on-write, reconstruindo o grafo da campanha com o modelo
+   * LLM correspondente). Sem `scopeStore` (CLI/testes), atualiza o snapshot local.
    */
   public updateSettings(rootId: string, partial: Partial<GameSettings>): void {
     if (this.scopeStore) {
       this.scopeStore.update(rootId, partial);
     } else {
       this.settings = { ...this.settings, ...partial };
-      // Doc 27, Fase 3: o orquestrador guarda cópia — encaminha para não divergir.
       this.orchestrator?.updateSettings({ ...this.settings });
-      // Caminhos legados (observe/narração declarada) leem o snapshot do
-      // LlmService — encaminha para o `narrationSize` valer neles também.
       this.llmService?.updateSettings({ ...this.settings });
-    }
-    // Conexão LLM da tela de configurações: aplicada no modelo compartilhado
-    // (F3 tornará por campanha; até lá, último request vence — global).
-    if (this.llmModel && (partial.apiUrl !== undefined || partial.model !== undefined || partial.apiToken !== undefined)) {
-      applyLlmConnection(this.llmModel, partial, this.logger);
     }
   }
 
@@ -153,11 +119,11 @@ export class GameService {
     return this.settings;
   }
 
-  /**
-   * F2: trio (settings + orquestrador + llm + character) da campanha — ou o
-   * legado quando não há store/rootId. Services continuam singletons como
-   * código; o estado por campanha vem do escopo.
-   */
+  /** Retorna o `LlmService` isolado da campanha (ou o padrão quando sem escopo). */
+  public getScopedLlmService(rootId?: string): LlmService | undefined {
+    return this.resolveScope(rootId).llmService;
+  }
+
   private resolveScope(rootId?: string): {
     settings: GameSettings;
     orchestrator?: TurnService;
@@ -191,130 +157,24 @@ export class GameService {
     return scope.orchestrator;
   }
 
-  public async start() {
-    this.output.clear();
-    this.output.writeLine("=== INICIANDO MOTOR NARRATIVO ===");
-    let state: GameState;
-    let isNewGame = false;
-
-    if (!this.repository) {
-      throw new Error("Repository é necessário para iniciar a CLI.");
-    }
-
-    const loadedState = await this.repository.load();
-    if (loadedState) {
-      const shouldLoad = await this.input.question("Save anterior encontrado! Deseja continuar de onde parou? (s/n): ");
-      if (shouldLoad.toLowerCase() === 's') {
-        state = loadedState;
-        this.output.writeLine(`\nJogo carregado! Gênero: ${state.narrativeStyle} | Estilo de Escrita: ${state.writingStyle} | Turno atual: ${state.turnNumber}`);
-        this.output.writeLine(`Contexto Atual: ${state.worldContext}`);
-        const lastNarrative = this.getLastNarrative(state.history);
-        this.output.writeLine(`\n--- Último Prompt ---\n${lastNarrative}`);
-        this.output.writeLine("\n--- Pressione Enter para continuar ---");
-        await this.input.question("");
-      } else {
-        state = await this.sessionFactory!.setupNewGame();
-        isNewGame = true;
-      }
-    } else {
-      state = await this.sessionFactory!.setupNewGame();
-      isNewGame = true;
-    }
-
-    if (isNewGame) {
-      this.output.writeLine("\n[Gerando narrativa inicial...]\n");
-      const initialNarrative = await this.llmService!.generateInitialNarrative(state);
-      state.history.push(`Narrativa Inicial: ${initialNarrative}`);
-      await this.repository.save(state);
-      this.output.writeLine("==================================================");
-      this.output.writeLine(initialNarrative);
-      this.output.writeLine("==================================================\n");
-    }
-
-    // CLI usa a mesma saga faseada do HTTP, com rotação automática:
-    // turno do jogador pede input; turno de NPC avança sozinho.
-    const CLI_SESSION = '__cli__';
-    while (true) {
-      this.output.writeLine(`\n--- TURNO ${state.turnNumber} ---`);
-
-      const upcoming = this.nextActorName(state, CLI_SESSION);
-      let playerAction: { charName: string; text: string } | null = null;
-      if (upcoming) {
-        const upcomingChar = state.characters.find((c) => c.name === upcoming);
-        if (upcomingChar?.isPlayer === true) {
-          let action = "";
-          while (true) {
-            action = await this.input.question(`[Você - ${upcoming}]: O que você tenta fazer? `);
-            if (action.startsWith("/")) {
-              await this.handleCliCommand(state, action);
-              continue;
-            }
-            break;
-          }
-          playerAction = { charName: upcoming, text: action };
-        } else {
-          this.output.writeLine(`[Vez de ${upcoming}...]`);
-        }
-      }
-
-      const started = await this.beginTurn(CLI_SESSION, state, playerAction);
-      this.output.writeLine(`[${started.actor} tenta: ${started.actionText} (d20: ${started.diceRoll.roll})]`);
-
-      let pending = started.reactionsPending;
-      while (pending > 0) {
-        const reaction = await this.reactNext(started.turnId, CLI_SESSION);
-        if (!reaction.ignored) {
-          this.output.writeLine(`[${reaction.who} reage: ${reaction.action}]`);
-        }
-        pending = reaction.reactionsPending;
-      }
-
-      const judged = await this.arbitrateTurn(started.turnId, CLI_SESSION);
-      this.output.writeLine(`[Árbitro] ${judged.resolutionLine}`);
-      const told = await this.narrateTurn(started.turnId, CLI_SESSION);
-      this.output.writeLine("--------------------------------------------------");
-      this.output.writeLine(told.narration);
-      this.output.writeLine("--------------------------------------------------");
-
-      const finished = await this.finishTurn(started.turnId, CLI_SESSION);
-      state = finished.state;
-
-      if (this.repository) {
-        await this.repository.save(state);
-      }
-
-      const continuar = await this.input.question("\nContinuar para o próximo turno? (s/n) ");
-      if (continuar.toLowerCase() !== 's') {
-        this.output.writeLine("\nJogo salvo no arquivo json. Até a próxima aventura!");
-        break;
-      }
-    }
-
-    this.input.close();
-  }
-
   public getTurnStore(): TurnStore {
     return this.turnStore;
   }
 
   /**
    * Propaga o cursor de rotação para o checkpoint filho: cada `finish`
-   * (e `observe`/`narrate`) gera um sessionId novo, mas a campanha é a
-   * mesma — sem isso a rotação recomeçaria no jogador a cada turno.
+   * (e `observe`/`narrate`) gera um sessionId novo, mas a campanha é a mesma.
    */
   public carryRotation(fromSessionId: string, toSessionId: string): void {
     if (fromSessionId === toSessionId) return;
     const last = this.lastActorBySession.get(fromSessionId);
     if (last !== undefined) this.lastActorBySession.set(toSessionId, last);
-    // F2: o checkpoint filho herda o escopo (na prática resolve o mesmo
-    // rootId; cobre sessões ainda só em memória).
     this.scopeStore?.inherit(toSessionId, fromSessionId);
   }
 
   /**
    * Rotação automática do ator: próximo ativo após o último que agiu
    * (ordem players → NPCs). Sem cursor ou sem o nome no roster ⇒ primeiro.
-   * Cursor vive em memória (restart recomeça no jogador — sem migração).
    */
   public nextActorName(state: GameState, sessionId: string, rootId?: string): string | null {
     const orchestrator = this.requireScopeOrchestrator(this.resolveScope(rootId));
@@ -339,99 +199,98 @@ export class GameService {
     playerAction: { charName: string; text: string } | null,
     rootId?: string,
   ): Promise<StartTurnResult> {
-    // F1 (doc 31, R6): marcação síncrona na entrada — o corpo de um método
-    // async executa de forma síncrona até o 1º await, então o 2º begin
-    // concorrente falha aqui, antes de gastar LLMs. Limpo em finally.
+    // Marcação síncrona antes do primeiro await impede intercalação de 2 starts concorrentes.
     this.turnStore.tryMarkStarting(sessionId);
     try {
-    const scope = this.resolveScope(rootId);
-    const orchestrator = this.requireScopeOrchestrator(scope);
-    const scopeLlm = scope.llmService;
-    const turnLog = this.logger.child({ turnNumber: state.turnNumber });
-    turnLog.info('[beginTurn iniciado]');
+      const scope = this.resolveScope(rootId);
+      const orchestrator = this.requireScopeOrchestrator(scope);
+      const scopeLlm = scope.llmService;
+      const turnLog = this.logger.child({ turnNumber: state.turnNumber });
+      turnLog.info('[beginTurn iniciado]');
 
-    const workingState: GameState = structuredClone(state);
-    const roster = orchestrator.activeRoster(workingState);
+      const workingState: GameState = structuredClone(state);
+      const roster = orchestrator.activeRoster(workingState);
 
-    let actor = playerAction
-      ? (roster.find((c) => c.name.toLowerCase() === playerAction.charName.toLowerCase())
-        ?? roster.find((c) => c.isPlayer === true))
-      : undefined;
-    if (!playerAction) {
-      const nextName = this.nextActorName(workingState, sessionId, rootId);
-      if (!nextName) {
-        throw new TurnError('NO_ACTORS', 'Nenhum personagem ativo para agir.', undefined);
+      let actor = playerAction
+        ? (roster.find((c) => c.name.toLowerCase() === playerAction.charName.toLowerCase())
+          ?? roster.find((c) => c.isPlayer === true))
+        : undefined;
+      if (!playerAction) {
+        const nextName = this.nextActorName(workingState, sessionId, rootId);
+        if (!nextName) {
+          throw new TurnError('NO_ACTORS', 'Nenhum personagem ativo disponível para agir.');
+        }
+        actor = roster.find((c) => c.name === nextName);
+        if (actor?.isPlayer === true) {
+          throw new TurnError('AWAITING_PLAYER', `Vez do jogador '${actor.name}'.`, undefined, {
+            nextActor: actor.name,
+            awaitingPlayer: true,
+          });
+        }
       }
-      actor = roster.find((c) => c.name === nextName);
-      if (actor?.isPlayer === true) {
-        throw new TurnError('AWAITING_PLAYER', `Aguardando ação de '${actor.name}'.`, undefined, { nextActor: actor.name });
+      if (!actor) {
+        throw new TurnError('NO_ACTORS', 'Nenhum personagem ativo disponível para agir.');
       }
-    }
-    if (!actor) {
-      throw new TurnError('NO_ACTORS', 'Nenhum personagem ativo para agir.', undefined);
-    }
 
-    // Chance de evento inesperado (1x por turno).
-    const unexpectedEvent = Math.random() < scope.settings.unexpectedEventChance;
-    if (unexpectedEvent && scope.settings.debug) {
-      this.output.writeLine("\x1b[95m[Destino ✨] Algo inesperado está prestes a acontecer...\x1b[0m");
-    }
+      const existing = this.turnStore.getOpenBySession(sessionId);
+      if (existing) {
+        throw new TurnError(
+          'TURN_IN_PROGRESS',
+          `Sessão '${sessionId}' já possui turno aberto '${existing.turnId}'.`,
+          existing.turnId,
+        );
+      }
 
-    // Cenário novo quando o ator está num local ainda não descrito.
-    let sceneDescription: string | undefined;
-    const actorLocation = actor.currentLocation;
-    if (actorLocation && actorLocation !== workingState.lastSceneLocation) {
-      this.output.writeLine("\n[Cenário] Novo local detectado, descrevendo o ambiente...");
-      sceneDescription = await scopeLlm!.generateSceneDescription(workingState, actorLocation);
-      workingState.lastSceneLocation = actorLocation;
-    }
+      let sceneDescription: string | undefined;
+      const actorLocation = actor.currentLocation;
+      if (actorLocation && actorLocation !== workingState.lastSceneLocation) {
+        this.output.writeLine(`[Cenário] Novo local detectado: ${actorLocation}. Gerando descrição...`);
+        sceneDescription = await scopeLlm!.generateSceneDescription(workingState, actorLocation);
+        workingState.lastSceneLocation = actorLocation;
+      }
 
-    const actions = new Map<string, string>();
-    if (playerAction) actions.set(actor.name, playerAction.text);
-    const started = await orchestrator.startAction(workingState, actor, actions, this.output);
+      const actions = new Map<string, string>();
+      if (playerAction) actions.set(actor.name, playerAction.text);
+      const started = await orchestrator.startAction(workingState, actor, actions, this.output);
+      const turnId = randomUUID();
+      const phase = started.ordered.length > 0 ? 'awaiting_reactions' : 'awaiting_arbiter';
+      this.turnStore.begin({
+        turnId,
+        sessionId,
+        turnNumber: workingState.turnNumber,
+        status: 'open',
+        phase,
+        actorName: actor.name,
+        actorWhere: started.actorWhere,
+        ...(playerAction ? { playerText: playerAction.text } : {}),
+        actionText: started.text,
+        actionReasoning: started.reasoning,
+        diceRoll: started.diceRoll,
+        action: started.action,
+        allowed: started.ordered,
+        denied: started.denied,
+        reactionCursor: 0,
+        reacted: [],
+        ignored: [],
+        priorLines: [`${actor.name}: ${started.text}`],
+        unexpectedEvent: Math.random() < scope.settings.unexpectedEventChance,
+        ...(sceneDescription !== undefined ? { sceneDescription } : {}),
+        workingState,
+        createdAt: Date.now(),
+      });
 
-    const turnId = randomUUID();
-    this.turnStore.begin({
-      turnId,
-      sessionId,
-      turnNumber: workingState.turnNumber,
-      status: 'open',
-      phase: started.ordered.length > 0 ? 'awaiting_reactions' : 'awaiting_arbiter',
-      actorName: actor.name,
-      actorWhere: started.actorWhere,
-      ...(playerAction ? { playerText: playerAction.text } : {}),
-      actionText: started.text,
-      actionReasoning: started.reasoning,
-      diceRoll: started.diceRoll,
-      action: started.action,
-      allowed: started.ordered,
-      denied: started.denied,
-      reactionCursor: 0,
-      reactionSlots: new Array(started.ordered.length).fill(null),
-      pendingReactions: 0,
-      reacted: [],
-      ignored: [],
-      priorLines: [`${actor.name}: ${started.text}`],
-      resolution: undefined,
-      resolutionLine: undefined,
-      narration: undefined,
-      unexpectedEvent,
-      sceneDescription,
-      workingState,
-      createdAt: Date.now(),
-    });
-    turnLog.info('[beginTurn concluído]', { turnId, actor: actor.name, reactions: started.ordered.length });
-    return {
-      turnId,
-      turnNumber: workingState.turnNumber,
-      actor: actor.name,
-      actionText: started.text,
-      diceRoll: started.diceRoll,
-      allowed: started.ordered.map((r) => ({ who: r.who, channel: r.channel })),
-      denied: started.denied.map((r) => ({ who: r.who, why: r.why })),
-      reactionsPending: started.ordered.length,
-      ...(sceneDescription !== undefined ? { sceneDescription } : {}),
-    };
+      turnLog.info('[beginTurn concluído]', { turnId, actor: actor.name, reactions: started.ordered.length });
+      return {
+        turnId,
+        turnNumber: workingState.turnNumber,
+        actor: actor.name,
+        actionText: started.text,
+        diceRoll: started.diceRoll,
+        allowed: started.ordered.map((r) => ({ who: r.who, channel: r.channel })),
+        denied: started.denied.map((r) => ({ who: r.who, why: r.why })),
+        reactionsPending: started.ordered.length,
+        ...(sceneDescription !== undefined ? { sceneDescription } : {}),
+      };
     } finally {
       this.turnStore.clearStarting(sessionId);
     }
@@ -439,18 +298,17 @@ export class GameService {
 
   /** Fase `react`: resolve o próximo reator da fila (1 LLM por chamada). */
   public async reactNext(turnId: string, sessionId: string, rootId?: string): Promise<ReactTurnResult> {
-    // F1 (doc 31, R4): claim síncrono antes de qualquer await — o cursor
-    // avança aqui; o 2º react concorrente já vê o próximo reator.
     const { turn: active, ruling, index } = this.turnStore.tryClaimReaction(turnId, sessionId);
     const orchestrator = this.requireScopeOrchestrator(this.resolveScope(rootId));
-    const reactor = active.workingState.characters.find((c) => c.name === ruling.who);
-    let ignored = false;
+    const workingState = active.workingState!;
+    const reactor = workingState.characters.find((c) => c.name === ruling.who);
+    let ignored: boolean;
     let action = '';
     let reasoning = '';
     try {
       if (reactor && (!reactor.status || reactor.status === 'active')) {
         const result = await orchestrator.resolveReaction(
-          active.workingState, reactor, active.priorLines, active.action, ruling.channel, this.output,
+          workingState, reactor, active.priorLines, active.action, ruling.channel, this.output,
         );
         ignored = result.ignored;
         action = result.action;
@@ -459,19 +317,17 @@ export class GameService {
         ignored = true;
       }
     } catch (err) {
-      // Erro inesperado (o resolveReaction normal já converte falha de LLM
-      // em ignored): não emperra a saga — registra como ignorado e segue.
       this.logger.warn('[React] erro inesperado, seguindo sem o reator', {
         turnId, who: ruling.who, error: err instanceof Error ? err.message : String(err),
       });
       ignored = true;
     }
-    // Escrita no índice reservado + reconstrução em ordem de slot: a ordem
-    // de reacted/ignored/priorLines não depende da ordem dos awaits.
+
     active.reactionSlots![index] = ignored
       ? { ignored: true as const, who: ruling.who }
       : { who: ruling.who, action, reasoning, channel: ruling.channel };
     active.pendingReactions = (active.pendingReactions ?? 1) - 1;
+
     const head = active.priorLines[0] ?? `${active.actorName}: ${active.actionText}`;
     const reacted: { who: string; action: string; reasoning: string; channel: Exclude<GateChannel, 'none'> }[] = [];
     const ignoredList: string[] = [];
@@ -488,9 +344,11 @@ export class GameService {
     active.reacted = reacted;
     active.ignored = ignoredList;
     active.priorLines = lines;
+
     const reactionsPending = active.allowed.length - active.reactionCursor;
     const reactionsDone = reactionsPending <= 0 && (active.pendingReactions ?? 0) <= 0;
     if (reactionsDone) active.phase = 'awaiting_arbiter';
+
     return {
       turnId,
       who: ruling.who,
@@ -510,7 +368,7 @@ export class GameService {
     }
     const orchestrator = this.requireScopeOrchestrator(this.resolveScope(rootId));
     const resolution = await orchestrator.arbitrateAction(
-      active.workingState,
+      active.workingState!,
       active.action,
       active.reacted.map((r) => ({ actor: r.who, text: r.action })),
       active.diceRoll.roll,
@@ -531,7 +389,7 @@ export class GameService {
     const orchestrator = this.requireScopeOrchestrator(this.resolveScope(rootId));
     const actionLine = `${active.actorName} tenta: ${active.actionText} (d20: ${active.diceRoll.roll})`;
     const narration = await orchestrator.narrateAction(
-      active.workingState, actionLine, active.resolution, active.unexpectedEvent,
+      active.workingState!, actionLine, active.resolution, active.unexpectedEvent,
     );
     active.narration = narration;
     active.phase = 'awaiting_finish';
@@ -544,80 +402,77 @@ export class GameService {
    * worldContext` + `turnNumber++`. Só aqui o estado é definitivo.
    */
   public async finishTurn(turnId: string, sessionId: string, rootId?: string): Promise<FinishTurnResult> {
-    // F1 (doc 31, R5): claim síncrono antes dos awaits — o 2º finish
-    // concorrente falha com OUT_OF_ORDER, sem duplo commit.
     const active = this.turnStore.tryClaimCommit(turnId, sessionId);
-    // tryClaimCommit já validou; reafirma para o narrowing do TS.
     const resolution = active.resolution;
     const narrationForCommit = active.narration;
     if (!resolution || narrationForCommit === undefined) {
       throw new TurnError('OUT_OF_ORDER', `Turno '${turnId}' não está pronto para commit (fase: ${active.phase}).`, turnId);
     }
-    // F2: trio da campanha (ou legado).
     const scope = this.resolveScope(rootId);
     const postLlm = scope.llmService ?? this.llmService;
     if (!postLlm) {
       throw new Error('LlmService não injetado no GameService.');
     }
     try {
-    const orchestrator = this.requireScopeOrchestrator(scope);
-    const turnLog = this.logger.child({ turnNumber: active.workingState.turnNumber });
-    const committed = await orchestrator.commitTurn(active.workingState, {
-      actorName: active.actorName,
-      actionText: active.actionText,
-      reactions: active.reacted.map((r) => ({ who: r.who, action: r.action })),
-      resolution,
-      actorWhere: active.actorWhere,
-      narration: narrationForCommit,
-      ...(active.sceneDescription !== undefined ? { sceneDescription: active.sceneDescription } : {}),
-      gate: {
-        allowed: active.allowed.map((r) => ({ who: r.who, channel: r.channel })),
-        denied: active.denied.map((r) => ({ who: r.who, why: r.why })),
-      },
-      reacted: active.reacted.map((r) => r.who),
-      ignored: active.ignored,
-    });
-
-    const narrative = active.sceneDescription
-      ? `${active.sceneDescription}\n\n${narrationForCommit}`
-      : narrationForCommit;
-    const success = resolution.outcome !== 'failure';
-    const npcDecisions: NpcDecision[] = [];
-    const actorChar = active.workingState.characters.find((c) => c.name === active.actorName);
-    if (actorChar && !actorChar.isPlayer) {
-      npcDecisions.push({
-        characterName: active.actorName,
-        action: active.actionText,
-        reasoning: active.actionReasoning,
-        success,
+      const orchestrator = this.requireScopeOrchestrator(scope);
+      const workingState = active.workingState!;
+      const turnLog = this.logger.child({ turnNumber: workingState.turnNumber });
+      const committed = await orchestrator.commitTurn(workingState, {
+        actorName: active.actorName,
+        actionText: active.actionText,
+        reactions: active.reacted.map((r) => ({ who: r.who, action: r.action })),
+        resolution,
+        actorWhere: active.actorWhere,
+        narration: narrationForCommit,
+        ...(active.sceneDescription !== undefined ? { sceneDescription: active.sceneDescription } : {}),
+        gate: {
+          allowed: active.allowed.map((r) => ({ who: r.who, channel: r.channel })),
+          denied: active.denied.map((r) => ({ who: r.who, why: r.why })),
+        },
+        reacted: active.reacted.map((r) => r.who),
+        ignored: active.ignored,
       });
-    }
-    for (const reaction of active.reacted) {
-      const reactor = active.workingState.characters.find((c) => c.name === reaction.who);
-      if (reactor && !reactor.isPlayer) {
-        npcDecisions.push({ characterName: reaction.who, action: reaction.action, reasoning: reaction.reasoning, success });
+
+      const narrative = active.sceneDescription
+        ? `${active.sceneDescription}\n\n${narrationForCommit}`
+        : narrationForCommit;
+      const success = resolution.outcome !== 'failure';
+      const npcDecisions: NpcDecision[] = [];
+      const actorChar = workingState.characters.find((c) => c.name === active.actorName);
+      if (actorChar && !actorChar.isPlayer) {
+        npcDecisions.push({
+          characterName: active.actorName,
+          action: active.actionText,
+          reasoning: active.actionReasoning,
+          success,
+        });
       }
-    }
+      for (const reaction of active.reacted) {
+        const reactor = workingState.characters.find((c) => c.name === reaction.who);
+        if (reactor && !reactor.isPlayer) {
+          npcDecisions.push({ characterName: reaction.who, action: reaction.action, reasoning: reaction.reasoning, success });
+        }
+      }
 
-    await this.applyTurnPostProcessing(active.workingState, narrative, postLlm, scope.settings.memoryWindowSize);
+      await this.applyTurnPostProcessing(workingState, narrative, postLlm, scope.settings.memoryWindowSize);
 
-    this.lastActorBySession.set(sessionId, active.actorName);
-    const nextActor = this.nextActorName(active.workingState, sessionId, rootId);
-    const nextChar = nextActor
-      ? active.workingState.characters.find((c) => c.name === nextActor)
-      : undefined;
-    this.turnStore.finish(turnId);
-    turnLog.info('[finishTurn concluído]', { turnId, actor: active.actorName });
-    return {
-      narrative,
-      logicalResolution: committed.resolutionLine,
-      npcDecisions,
-      diceRolls: [active.diceRoll],
-      state: active.workingState,
-      stepTrace: [committed.trace],
-      nextActor,
-      awaitingPlayer: nextChar?.isPlayer === true,
-    };
+      this.lastActorBySession.set(sessionId, active.actorName);
+      const nextActor = this.nextActorName(workingState, sessionId, rootId);
+      const nextChar = nextActor
+        ? workingState.characters.find((c) => c.name === nextActor)
+        : undefined;
+      this.turnStore.finish(turnId);
+      turnLog.info('[finishTurn concluído]', { turnId, actor: active.actorName });
+      return {
+        narrative,
+        logicalResolution: committed.resolutionLine,
+        npcDecisions,
+        diceRolls: [active.diceRoll],
+        state: workingState,
+        stepTrace: [committed.trace],
+        nextActor,
+        awaitingPlayer: nextChar?.isPlayer === true,
+      };
     } catch (err) {
       this.turnStore.clearCommit(turnId);
       throw err;
@@ -670,16 +525,15 @@ export class GameService {
     state.history.push(`Turno ${state.turnNumber}: ${narrative}`);
 
     if (state.history.length > memoryWindowSize) {
-      this.output.writeLine("\n[Motor] Sumarizando memórias antigas...");
+      this.output.writeLine('\n[Motor] Sumarizando memórias antigas...');
       const excessCount = state.history.length - memoryWindowSize;
       const oldestTurns = state.history.slice(0, excessCount);
       state.longTermSummary = await llm.summarizeMemory(state.longTermSummary, oldestTurns, state.turnNumber);
       state.history = state.history.slice(excessCount);
     }
 
-    this.output.writeLine("\n[Motor] Atualizando contexto do mundo...");
+    this.output.writeLine('\n[Motor] Atualizando contexto do mundo...');
     state.worldContext = await llm.updateWorldContext(state.worldContext, narrative, state.turnNumber);
-
     state.turnNumber++;
   }
 
@@ -708,9 +562,7 @@ export class GameService {
 
   /**
    * Processa uma NARRAÇÃO DECLARADA do jogador: o LLM narra respeitando
-   * fielmente a declaração (bypassa árbitro, NPCs e dados) e, em seguida,
-   * o estado do mundo é resolvido como no fim de um turno (itens, locais,
-   * ciclo de vida, contexto do mundo e localizações) SEM avançar o turno.
+   * fielmente a declaração e resolve o estado do mundo sem avançar o turno.
    */
   public async recordPlayerNarration(state: GameState, request: string, characterName?: string, rootId?: string): Promise<string> {
     const scope = this.resolveScope(rootId);
@@ -721,8 +573,7 @@ export class GameService {
     const narration = await llm.generatePlayerNarration(state, request, characterName);
     state.history.push(`Narração (Turno ${state.turnNumber}): ${narration}`);
 
-    // Executa a extração automática pós-narração pelo LLM
-    this.output.writeLine("\n[Motor] Analisando narrativa para atualizar estado de RPG...");
+    this.output.writeLine('\n[Motor] Analisando narrativa para atualizar estado de RPG...');
     const stateWithUpdates = await this.worldService.applyAutomaticStateUpdates(state, narration);
     state.characters = stateWithUpdates.characters;
     if (stateWithUpdates.locations !== undefined) {
@@ -730,17 +581,17 @@ export class GameService {
     }
 
     if (state.history.length > scope.settings.memoryWindowSize) {
-      this.output.writeLine("\n[Motor] Sumarizando memórias antigas...");
+      this.output.writeLine('\n[Motor] Sumarizando memórias antigas...');
       const excessCount = state.history.length - scope.settings.memoryWindowSize;
       const oldestTurns = state.history.slice(0, excessCount);
       state.longTermSummary = await llm.summarizeMemory(state.longTermSummary, oldestTurns, state.turnNumber);
       state.history = state.history.slice(excessCount);
     }
 
-    this.output.writeLine("\n[Motor] Atualizando contexto do mundo...");
+    this.output.writeLine('\n[Motor] Atualizando contexto do mundo...');
     state.worldContext = await llm.updateWorldContext(state.worldContext, narration, state.turnNumber);
 
-    this.output.writeLine("[Motor] Extraindo localizações dos personagens...");
+    this.output.writeLine('[Motor] Extraindo localizações dos personagens...');
     const locations = await llm.extractCharacterLocations(state, narration);
     if (Object.keys(locations).length > 0) {
       for (const char of state.characters) {
@@ -750,119 +601,7 @@ export class GameService {
         }
       }
     }
-    // Fase 0 (doc 27): `{}` = "ninguém se moveu" — não tocar em currentLocation.
 
     return narration;
-  }
-
-  public async handleCliCommand(state: GameState, commandText: string): Promise<void> {
-    const parts = commandText.trim().split(" ");
-    const command = parts[0]!.toLowerCase();
-    const args = parts.slice(1);
-
-    if (command === "/observe") {
-      const observeText = args.join(" ").trim();
-      if (!observeText) {
-        this.output.writeLine("Uso: /observe <o que você deseja observar ou detalhar da cena>");
-        return;
-      }
-      const playerChar = state.characters.find(c => c.isPlayer && (!c.status || c.status === 'active'));
-      const charName = playerChar?.name ?? 'Jogador';
-
-      this.output.writeLine(`\n[Observação] ${charName} examina a cena...`);
-      const observation = await this.recordObservation(state, observeText, charName);
-      this.output.writeLine("--------------------------------------------------");
-      this.output.writeLine(observation);
-      this.output.writeLine("--------------------------------------------------");
-      return;
-    }
-
-    if (command === "/narrate") {
-      const narrateText = args.join(" ").trim();
-      if (!narrateText) {
-        this.output.writeLine("Uso: /narrate <o que você declara que acontece na cena>");
-        return;
-      }
-      const playerChar = state.characters.find(c => c.isPlayer && (!c.status || c.status === 'active'));
-      const charName = playerChar?.name ?? 'Jogador';
-
-      this.output.writeLine(`\n[Narração Declarada] ${charName} declara a cena...`);
-      const narration = await this.recordPlayerNarration(state, narrateText, charName);
-      this.output.writeLine("--------------------------------------------------");
-      this.output.writeLine(narration);
-      this.output.writeLine("--------------------------------------------------");
-      return;
-    }
-
-    if (command === "/extract-char") {
-      this.output.writeLine("\n[LLM] Extração interativa de ficha de personagem a partir do histórico.");
-      const result = await this.adminCommandService.execute(state, {
-        command,
-        collectFields: async (_field, prompt) => this.input.question(prompt)
-      });
-
-      const payload = result.payload as { sheet?: any } | undefined;
-      if (payload?.sheet) {
-        const sheet = payload.sheet;
-        this.output.writeLine(`\n--- Ficha gerada pelo LLM ---`);
-        this.output.writeLine(`  Nome: ${sheet.name}`);
-        this.output.writeLine(`  Descrição: ${sheet.description}`);
-        this.output.writeLine(`  Personalidade: ${sheet.personality}`);
-        this.output.writeLine(`  Local: ${sheet.currentLocation}`);
-
-        const confirm = await this.input.question("\nAdicionar este personagem ao estado? (s/n): ");
-        if (confirm.toLowerCase() === "s") {
-          const addResult = await this.adminCommandService.execute(state, {
-            command: "/add-char",
-            fields: {
-              name: sheet.name,
-              description: sheet.description,
-              personality: sheet.personality,
-              location: sheet.currentLocation
-            }
-          });
-          state.characters = addResult.state.characters;
-          this.output.writeLine(addResult.message);
-        } else {
-          this.output.writeLine("Operação cancelada.");
-        }
-      } else {
-        this.output.writeLine(result.message);
-      }
-      return;
-    }
-
-    const result = await this.adminCommandService.execute(state, {
-      command,
-      args,
-      collectFields: async (_field, prompt) => this.input.question(prompt)
-    });
-
-    state.characters = result.state.characters;
-    if (result.state.locations) {
-      state.locations = result.state.locations;
-    }
-    if (result.state.concepts) {
-      state.concepts = result.state.concepts;
-    }
-
-    this.output.writeLine(result.message);
-  }
-
-  private getLastNarrative(history: string[]): string {
-    for (let i = history.length - 1; i >= 0; i--) {
-      const entry = history[i]!;
-      if (entry.includes("Narrativa Inicial:")) {
-        return entry.substring(entry.indexOf("Narrativa Inicial:") + "Narrativa Inicial:".length).trim();
-      }
-      if (entry.includes("Narrativa:")) {
-        return entry.substring(entry.indexOf("Narrativa:") + "Narrativa:".length).trim();
-      }
-      const turnMatch = entry.match(/^Turno \d+:\s*([\s\S]*)$/);
-      if (turnMatch) {
-        return turnMatch[1]!.trim();
-      }
-    }
-    return "(Nenhuma narrativa encontrada no histórico)";
   }
 }

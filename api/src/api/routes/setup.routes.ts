@@ -1,12 +1,13 @@
 import type { FastifyInstance } from 'fastify';
-import type { SetupController } from '../controllers/SetupController.js';
+import type { WorldTemplate } from '../../domain/types.js';
+import type { CreateGameRequestBody, SetupController } from '../controllers/SetupController.js';
 
 export function registerSetupRoutes(fastify: FastifyInstance, controller: SetupController) {
   // Lista templates de mundos
   fastify.get('/api/worlds', (req, reply) => controller.listWorlds(req, reply));
 
   // Salva um cenário customizado como template reutilizável (não cria jogo)
-  fastify.post('/api/worlds', {
+  fastify.post<{ Body: Partial<WorldTemplate> }>('/api/worlds', {
     schema: {
       body: {
         type: 'object',
@@ -23,10 +24,10 @@ export function registerSetupRoutes(fastify: FastifyInstance, controller: SetupC
         },
       },
     },
-  }, (req: any, reply) => controller.saveWorld(req, reply));
+  }, (req, reply) => controller.saveWorld(req, reply));
 
   // Cria um novo jogo
-  fastify.post('/api/games/new', {
+  fastify.post<{ Body: CreateGameRequestBody }>('/api/games/new', {
     schema: {
       body: {
         type: 'object',
@@ -40,5 +41,5 @@ export function registerSetupRoutes(fastify: FastifyInstance, controller: SetupC
         },
       },
     },
-  }, (req: any, reply) => controller.createGame(req, reply));
+  }, (req, reply) => controller.createGame(req, reply));
 }

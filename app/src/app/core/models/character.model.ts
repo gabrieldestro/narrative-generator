@@ -1,6 +1,6 @@
 export type CharacterStatus = 'active' | 'dead' | 'lost';
 
-// Doc 27, Fase 5 — vitalidade mínima narrativa (sem RPG).
+// Vitalidade mínima narrativa (sem ficha numérica).
 export type Vitality = 'ileso' | 'ferido' | 'grave' | 'caído';
 
 export interface ScratchpadEntry {

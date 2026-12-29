@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, tap, map } from 'rxjs';
 import { LoggingService } from './logging.service';
 import { SettingsService } from './settings.service';
+import { API_BASE_URL } from '../tokens/api-base-url.token';
 import type { GameSettings } from '../models/game-settings.model';
 import type { WorldTemplate } from '../models/world-template.model';
 import type { CreateGamePayload, CreateGameResponse, PlayerActionPayload, TurnResponse, StartTurnResponse, ReactTurnResponse, ArbiterTurnResponse, TurnNarrateResponse, TurnStatusResponse, GameStateResponse, ObserveResponse, NarrateResponse, EnrichPayload, EnrichResponse, SaveWorldResponse, AdminCommandPayload, AdminCommandResponse } from '../models/api-payloads.model';
@@ -13,7 +14,7 @@ export class ApiService {
   private readonly http = inject(HttpClient);
   private readonly log = inject(LoggingService);
   private readonly settingsService = inject(SettingsService);
-  private readonly baseUrl = 'http://localhost:3000/api';
+  private readonly baseUrl = inject(API_BASE_URL);
 
   private buildEngineSettings(): Partial<GameSettings> {
     const s = this.settingsService.settings();
@@ -61,7 +62,7 @@ export class ApiService {
 
   /** Fase `react`: resolve o próximo reator (1 LLM por chamada). */
   reactTurn(sessionId: string, turnId: string): Observable<ReactTurnResponse> {
-    return this.http.post<ReactTurnResponse>(`${this.baseUrl}/games/${sessionId}/turn/${turnId}/react`, { settings: this.buildEngineSettings() }).pipe(
+    return this.http.post<ReactTurnResponse>(`${this.baseUrl}/games/${sessionId}/turn/${turnId}/react`, {}).pipe(
       tap({
         next: (res) => this.log.info('ApiService.reactTurn', { sessionId, turnId, who: res.who, ignored: res.ignored }),
         error: (err) => this.log.error('ApiService.reactTurn falhou', err, { sessionId, turnId }),
@@ -71,7 +72,7 @@ export class ApiService {
 
   /** Fase `arbiter`: julga ação + reações. */
   arbiterTurn(sessionId: string, turnId: string): Observable<ArbiterTurnResponse> {
-    return this.http.post<ArbiterTurnResponse>(`${this.baseUrl}/games/${sessionId}/turn/${turnId}/arbiter`, { settings: this.buildEngineSettings() }).pipe(
+    return this.http.post<ArbiterTurnResponse>(`${this.baseUrl}/games/${sessionId}/turn/${turnId}/arbiter`, {}).pipe(
       tap({
         next: (res) => this.log.info('ApiService.arbiterTurn', { sessionId, turnId, outcome: res.outcome }),
         error: (err) => this.log.error('ApiService.arbiterTurn falhou', err, { sessionId, turnId }),
@@ -81,9 +82,9 @@ export class ApiService {
 
   /** Fase `narrate`: prosa do fato julgado. */
   narrateTurnPhase(sessionId: string, turnId: string): Observable<TurnNarrateResponse> {
-    return this.http.post<TurnNarrateResponse>(`${this.baseUrl}/games/${sessionId}/turn/${turnId}/narrate`, { settings: this.buildEngineSettings() }).pipe(
+    return this.http.post<TurnNarrateResponse>(`${this.baseUrl}/games/${sessionId}/turn/${turnId}/narrate`, {}).pipe(
       tap({
-        next: (res) => this.log.info('ApiService.narrateTurnPhase', { sessionId, turnId }),
+        next: () => this.log.info('ApiService.narrateTurnPhase', { sessionId, turnId }),
         error: (err) => this.log.error('ApiService.narrateTurnPhase falhou', err, { sessionId, turnId }),
       }),
     );
@@ -91,10 +92,23 @@ export class ApiService {
 
   /** Fase `finish`: commit + checkpoint novo + próximo ator da rotação. */
   finishTurn(sessionId: string, turnId: string): Observable<TurnResponse> {
-    return this.http.post<TurnResponse>(`${this.baseUrl}/games/${sessionId}/turn/${turnId}/finish`, { settings: this.buildEngineSettings() }).pipe(
+    return this.http.post<TurnResponse>(`${this.baseUrl}/games/${sessionId}/turn/${turnId}/finish`, {}).pipe(
       tap({
         next: (res) => this.log.info('ApiService.finishTurn', { sessionId, turnId, newSessionId: res.sessionId, turnNumber: res.updatedState?.turnNumber }),
         error: (err) => this.log.error('ApiService.finishTurn falhou', err, { sessionId, turnId }),
+      }),
+    );
+  }
+
+  /** Atualiza configurações da campanha explicitamente (evita reenviar credenciais em cada fase). */
+  updateCampaignSettings(sessionId: string): Observable<{ sessionId: string; rootId: string; updated: boolean }> {
+    return this.http.put<{ sessionId: string; rootId: string; updated: boolean }>(
+      `${this.baseUrl}/games/${sessionId}/settings`,
+      this.buildEngineSettings(),
+    ).pipe(
+      tap({
+        next: (res) => this.log.info('ApiService.updateCampaignSettings', { sessionId, rootId: res.rootId }),
+        error: (err) => this.log.error('ApiService.updateCampaignSettings falhou', err, { sessionId }),
       }),
     );
   }
@@ -150,7 +164,7 @@ export class ApiService {
   getGameState(sessionId: string): Observable<GameStateResponse> {
     return this.http.get<GameStateResponse>(`${this.baseUrl}/games/${sessionId}/state`).pipe(
       tap({
-        next: (res) => this.log.info('ApiService.getGameState', { sessionId }),
+        next: () => this.log.info('ApiService.getGameState', { sessionId }),
         error: (err) => this.log.error('ApiService.getGameState falhou', err, { sessionId }),
       }),
     );

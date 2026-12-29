@@ -3,16 +3,7 @@ import { SAVE_SCHEMA_VERSION } from '../../domain/types.js';
 import type { SessionRepository } from '../../infrastructure/persistence/SessionRepository.js';
 import { CheckpointRepository, calculateNextBranchId } from '../../infrastructure/persistence/CheckpointRepository.js';
 import type { ILogger } from '../../domain/ports.js';
-
-class NullLogger implements ILogger {
-  trace(_msg: string, ..._args: unknown[]): void {}
-  debug(_msg: string, ..._args: unknown[]): void {}
-  info(_msg: string, ..._args: unknown[]): void {}
-  warn(_msg: string, ..._args: unknown[]): void {}
-  error(_msg: string, ..._args: unknown[]): void {}
-  fatal(_msg: string, ..._args: unknown[]): void {}
-  child(_bindings: Record<string, unknown>): ILogger { return this; }
-}
+import { nullLogger } from '../../domain/NullLogger.js';
 
 export interface CheckpointMeta {
   mode?: 'template' | 'custom';
@@ -30,15 +21,19 @@ export interface CheckpointMeta {
  */
 export class CheckpointService {
   private readonly logger: ILogger;
-  /** F2: cache sessionId → rootId (evita 1 leitura de disco por request). */
+  /** Cache sessionId → rootId (evita leitura de disco por request). */
   private readonly rootIds = new Map<string, string>();
+
+  public getCachedRootId(sessionId: string): string | undefined {
+    return this.rootIds.get(sessionId);
+  }
 
   constructor(
     private readonly checkpointRepo: CheckpointRepository,
     private readonly sessionRepo: SessionRepository,
     logger?: ILogger,
   ) {
-    this.logger = logger ?? new NullLogger();
+    this.logger = logger ?? nullLogger;
   }
 
   /** Sessão da memória; se ausente, hidrata do disco e devolve `undefined` se não existir. */

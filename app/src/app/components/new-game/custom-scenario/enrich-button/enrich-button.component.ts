@@ -1,4 +1,4 @@
-import { Component, Input, Output, EventEmitter, inject, signal } from '@angular/core';
+import { Component, Input, Output, EventEmitter, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { MatIconModule } from '@angular/material/icon';
 import { MatButtonModule } from '@angular/material/button';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -11,6 +11,7 @@ import type { WorldTemplate } from '../../../../core/models/world-template.model
   selector: 'ng-enrich-button',
   standalone: true,
   imports: [MatIconModule, MatButtonModule, MatTooltipModule, MatProgressSpinnerModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './enrich-button.component.html',
   styleUrl: './enrich-button.component.scss',
 })

@@ -1,10 +1,11 @@
-import { Component, Input, inject } from '@angular/core';
+import { Component, Input, inject, ChangeDetectionStrategy } from '@angular/core';
 import { GameStateService } from '../../../../core/services/game-state.service';
 import type { DiceRoll } from '../../../../core/models/turn-result.model';
 
 @Component({
   selector: 'ng-dice-rolls',
   standalone: true,
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './dice-rolls.component.html',
   styleUrl: './dice-rolls.component.scss'
 })

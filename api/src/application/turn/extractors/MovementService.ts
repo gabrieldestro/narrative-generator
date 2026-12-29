@@ -11,7 +11,7 @@ import {
 } from "../../../domain/prompts/extractors/movement.js";
 
 /**
- * Extrator de movimento (doc 27, Fase 2 — §6.2/§7.2).
+ * Extrator de movimento: detecta deslocamentos de personagens na narração.
  * Pré-filtro: verbo de movimento OU nome de local válido na narração.
  * Move para nome desconhecido NÃO aplica aqui (vira `pendingMoves`).
  */

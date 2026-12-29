@@ -1,4 +1,4 @@
-import { Component, Input } from '@angular/core';
+import { Component, Input, ChangeDetectionStrategy } from '@angular/core';
 import { StatusBadgeComponent, type BadgeType } from '../../../../shared/components/status-badge/status-badge.component';
 import type { Character } from '../../../../core/models/character.model';
 
@@ -6,6 +6,7 @@ import type { Character } from '../../../../core/models/character.model';
   selector: 'ng-character-sheet',
   standalone: true,
   imports: [StatusBadgeComponent],
+  changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './character-sheet.component.html',
   styleUrl: './character-sheet.component.scss'
 })
@@ -19,7 +20,7 @@ export class CharacterSheetComponent {
     return 'success';
   }
 
-  // Doc 27, Fase 5: badge de vitalidade no status (sem ficha numérica).
+  // Badge de vitalidade no status (sem ficha numérica).
   get vitalityType(): BadgeType {
     switch (this.character.vitality ?? 'ileso') {
       case 'ileso': return 'success';
