@@ -4,9 +4,11 @@ Motor narrativo de RPG multi-agentes (Narrador, Árbitro, Gate de Percepção, E
 
 ```
 narrative_generator_with_ai/
-├── api/          Backend Fastify (TypeScript ESM)
-├── app/          Frontend Angular 20 + Material 20
-└── docs/         Documentação de arquitetura e decisões
+├── packages/
+│   └── contracts/  Contratos compartilhados (@narrative/contracts + Zod)
+├── api/            Backend Fastify (TypeScript ESM)
+├── app/            Frontend Angular 20 + Material 20
+└── docs/           Documentação de arquitetura e decisões
 ```
 
 ---
@@ -83,7 +85,8 @@ Comandos disponíveis durante o jogo: `/help`, `/observe`, `/narrate`, `/status`
 | `GET` | `/api/worlds` | Lista templates de mundo |
 | `POST` | `/api/worlds` | Salva cenário customizado como template reutilizável |
 | `POST` | `/api/games/new` | Inicia nova campanha (`template` ou `custom`) |
-| `POST` | `/api/games/:sessionId/turn/start` | Inicia turno: ação + d20 + gate (sem `playerText`, avança NPC) |
+| `POST` | `/api/games/:sessionId/turn/stream` | **SSE (recomendado):** executa turno completo com streaming de tokens, cancelamento via `AbortController` e pós-processamento assíncrono (`state:synced`) |
+| `POST` | `/api/games/:sessionId/turn/start` | *(Deprecado)* Inicia turno faseado: ação + d20 + gate (sem `playerText`, avança NPC) |
 | `POST` | `/api/games/:sessionId/turn/:turnId/react` | Resolve 1 reator da fila |
 | `POST` | `/api/games/:sessionId/turn/:turnId/arbiter` | Julga ação + reações |
 | `POST` | `/api/games/:sessionId/turn/:turnId/narrate` | Gera prosa do fato julgado |

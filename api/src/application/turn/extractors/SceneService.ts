@@ -1,3 +1,4 @@
+import { SceneDeltaSchema } from "@narrative/contracts";
 import type { GameState, SceneDelta } from "../../../domain/types.js";
 import type { LlmClient } from "../../shared/LlmClient.js";
 import type { IStructuredResolver } from "../../shared/StructuredResolver.js";
@@ -43,6 +44,8 @@ export class SceneService extends ExtractorBase<SceneDelta> {
       human: sceneHumanPrompt(state, sceneNarration),
       schemaSpec: this.formatSpec,
       validate: validateSceneDelta,
+      zodSchema: SceneDeltaSchema,
+      schemaName: 'scene_delta',
       compact: true,
     });
     if (!healed) return normalizeSceneDelta({});

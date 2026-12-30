@@ -120,6 +120,63 @@
         </mat-slide-toggle>
         <p class="settings-field__hint">Quando ativado, o token é salvo no armazenamento local deste navegador. Use apenas em dispositivos confiáveis.</p>
       </div>
+
+      <div class="settings-field">
+        <label class="settings-field__label">Modo de Saída Estruturada</label>
+        <mat-radio-group class="settings-radio-group"
+          [ngModel]="draft.structuredMode ?? 'json-schema'"
+          (ngModelChange)="update('structuredMode', $event)">
+          <mat-radio-button value="json-schema">JSON Schema Nativo (Recomendado)</mat-radio-button>
+          <mat-radio-button value="prompt-json">JSON via Prompt (Legado)</mat-radio-button>
+        </mat-radio-group>
+        <p class="settings-field__hint">Envia a gramática JSON diretamente ao servidor (LM Studio / llama.cpp / OpenAI) com fallback automático se não suportado.</p>
+      </div>
+
+      <div class="settings-advanced">
+        <button type="button" mat-stroked-button class="settings-advanced__toggle" (click)="toggleAdvancedProfiles()">
+          <mat-icon>{{ showAdvancedProfiles() ? 'expand_less' : 'tune' }}</mat-icon>
+          Avançado: Modelos por Papel (Model Tiering)
+        </button>
+
+        @if (showAdvancedProfiles()) {
+          <div class="settings-advanced__body">
+            <p class="settings-field__hint">
+              Opcional: deixe em branco para herdar a URL e o modelo principal acima.
+            </p>
+            @for (item of roleList; track item.role) {
+              <div class="settings-role-card">
+                <div class="settings-role-card__header">
+                  <span class="settings-field__label">{{ item.label }}</span>
+                  <span class="settings-field__hint">{{ item.hint }}</span>
+                </div>
+                <div class="settings-role-card__grid">
+                  <mat-form-field appearance="outline" class="settings-form-field">
+                    <mat-label>Modelo (opcional)</mat-label>
+                    <input matInput
+                      [ngModel]="getProfileValue(item.role, 'model') ?? ''"
+                      (ngModelChange)="updateProfile(item.role, 'model', $event)"
+                      [placeholder]="draft.model || 'gemma-4b'">
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" class="settings-form-field">
+                    <mat-label>URL da API (opcional)</mat-label>
+                    <input matInput
+                      [ngModel]="getProfileValue(item.role, 'apiUrl') ?? ''"
+                      (ngModelChange)="updateProfile(item.role, 'apiUrl', $event)"
+                      [placeholder]="draft.apiUrl || 'http://localhost:1234/v1'">
+                  </mat-form-field>
+                  <mat-form-field appearance="outline" class="settings-form-field">
+                    <mat-label>Temperatura (padrão {{ item.defaultTemp }})</mat-label>
+                    <input matInput type="number" min="0" max="2" step="0.05"
+                      [ngModel]="getProfileValue(item.role, 'temperature') ?? ''"
+                      (ngModelChange)="updateProfile(item.role, 'temperature', $event)"
+                      [placeholder]="'' + item.defaultTemp">
+                  </mat-form-field>
+                </div>
+              </div>
+            }
+          </div>
+        }
+      </div>
     </div>
   </section>
 

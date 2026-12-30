@@ -1,3 +1,4 @@
+import { ConditionsDeltaSchema } from "@narrative/contracts";
 import type { ConditionsDelta, GameState } from "../../../domain/types.js";
 import type { LlmClient } from "../../shared/LlmClient.js";
 import type { IStructuredResolver } from "../../shared/StructuredResolver.js";
@@ -46,6 +47,8 @@ export class ConditionsService extends ExtractorBase<ConditionsDelta> {
       human: conditionsHumanPrompt(state, stepNarration),
       schemaSpec: this.formatSpec,
       validate: validateConditionsDelta,
+      zodSchema: ConditionsDeltaSchema,
+      schemaName: 'conditions_delta',
       compact: true,
     });
     if (!healed) return {};

@@ -1,3 +1,4 @@
+import { GateRulingsResponseSchema } from "@narrative/contracts";
 import type { GateCandidate, GateChannel, GateRuling, StepAction } from "../../domain/types.js";
 import type { LlmClient } from "../shared/LlmClient.js";
 import type { IStructuredResolver } from "../shared/StructuredResolver.js";
@@ -33,6 +34,8 @@ export class GateService {
       human: gateHumanPrompt(action, actorWhere, candidates),
       schemaSpec: GATE_FORMAT_SPEC,
       validate: validateGateRulings,
+      zodSchema: GateRulingsResponseSchema,
+      schemaName: 'gate_rulings',
       compact: true,
     });
     if (!healed) return this.fallback(action, actorWhere, candidates);

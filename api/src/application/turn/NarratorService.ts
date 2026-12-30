@@ -42,14 +42,34 @@ export class NarratorService {
     state: GameState,
     actionLine: string,
     resolution: StepResolution,
-    opts: { unexpected?: boolean } = {},
+    opts: { unexpected?: boolean; signal?: AbortSignal } = {},
   ): Promise<string> {
     const sizePrompt = this.settings.narrationSizePrompts[this.settings.narrationSize];
     const text = await this.client.invoke(
       stepNarratorSystemPrompt(state, sizePrompt),
       stepNarratorHumanPrompt(actionLine, resolution, opts.unexpected),
-      { agent: 'Narrador:Step', turn: state.turnNumber, temperature: this.temperature },
+      { agent: 'Narrador:Step', turn: state.turnNumber, temperature: this.temperature, signal: opts.signal },
     );
     return text;
+  }
+
+  async narrateStepStream(
+    state: GameState,
+    actionLine: string,
+    resolution: StepResolution,
+    opts: { unexpected?: boolean; onToken?: (token: string) => void; signal?: AbortSignal } = {},
+  ): Promise<{ text: string; ttftMs: number }> {
+    const sizePrompt = this.settings.narrationSizePrompts[this.settings.narrationSize];
+    return this.client.streamText(
+      stepNarratorSystemPrompt(state, sizePrompt),
+      stepNarratorHumanPrompt(actionLine, resolution, opts.unexpected),
+      {
+        agent: 'Narrador:Step',
+        turn: state.turnNumber,
+        temperature: this.temperature,
+        ...(opts.onToken ? { onToken: opts.onToken } : {}),
+        ...(opts.signal ? { signal: opts.signal } : {}),
+      },
+    );
   }
 }

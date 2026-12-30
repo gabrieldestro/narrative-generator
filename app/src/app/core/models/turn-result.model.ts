@@ -1,17 +1,6 @@
-import type { GameState } from './game-state.model';
+import type { GameState, DiceRoll, NpcDecision } from '@narrative/contracts';
 
-export interface NpcDecision {
-  characterName: string;
-  action: string;
-  reasoning: string;
-  success: boolean;
-}
-
-export interface DiceRoll {
-  characterName: string;
-  roll: number;
-  isGodMode?: boolean;
-}
+export type { DiceRoll, NpcDecision };
 
 export interface UnexpectedEvent {
   triggered: boolean;

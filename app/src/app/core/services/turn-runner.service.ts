@@ -5,7 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { GameStateService } from './game-state.service';
 import { ApiService } from './api.service';
 import { LoggingService } from './logging.service';
-import type { PlayerActionPayload } from '../models/api-payloads.model';
+import type { PlayerActionPayload, TurnResponse, TurnStreamEvent } from '../models/api-payloads.model';
 
 const MAX_NPC_AUTO_ADVANCE = 12;
 
@@ -19,6 +19,7 @@ class TurnCancelledError extends Error {
 interface ActiveTurnRun {
   cancelled: boolean;
   cancelledTurnIds: Set<string>;
+  abortController: AbortController;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -47,7 +48,11 @@ export class TurnRunnerService {
       charName: payload.characterName,
     });
 
-    const run: ActiveTurnRun = { cancelled: false, cancelledTurnIds: new Set() };
+    const run: ActiveTurnRun = {
+      cancelled: false,
+      cancelledTurnIds: new Set(),
+      abortController: new AbortController(),
+    };
     this.activeRun = run;
     this.gameState.clearNpcDecisions();
     this.gameState.isLoading.set(true);
@@ -58,17 +63,24 @@ export class TurnRunnerService {
       let sid = sessionId;
       let awaitingPlayer = false;
 
-      const first = await this.runPhasedTurn(sid, payload, run);
+      const first = await this.executeSingleTurn(sid, payload, run, () => {
+        if (!playerTurnCommitted) {
+          playerTurnCommitted = true;
+          onPlayerTurnCommitted?.();
+        }
+      });
       sid = first.sessionId;
       awaitingPlayer = first.awaitingPlayer;
-      playerTurnCommitted = true;
-      onPlayerTurnCommitted?.();
+      if (!playerTurnCommitted) {
+        playerTurnCommitted = true;
+        onPlayerTurnCommitted?.();
+      }
 
       let guard = 0;
       while (!awaitingPlayer && !run.cancelled && guard < MAX_NPC_AUTO_ADVANCE) {
         guard++;
         this.gameState.isLoading.set(true);
-        const next = await this.runPhasedTurn(sid, null, run);
+        const next = await this.executeSingleTurn(sid, null, run);
         sid = next.sessionId;
         awaitingPlayer = next.awaitingPlayer;
       }
@@ -115,6 +127,7 @@ export class TurnRunnerService {
     const run = this.activeRun;
     if (run) {
       run.cancelled = true;
+      run.abortController.abort();
     }
     const sessionId = this.gameState.sessionId();
     const turnId = this.gameState.activeTurnId();
@@ -206,6 +219,111 @@ export class TurnRunnerService {
       );
       return false;
     }
+  }
+
+  private async executeSingleTurn(
+    sessionId: string,
+    payload: PlayerActionPayload | null,
+    run: ActiveTurnRun,
+    onCommitted?: () => void,
+  ): Promise<{ sessionId: string; awaitingPlayer: boolean }> {
+    if (typeof this.api.streamTurn === 'function') {
+      return this.runStreamTurn(sessionId, payload, run, onCommitted);
+    }
+    return this.runPhasedTurn(sessionId, payload, run);
+  }
+
+  private async runStreamTurn(
+    sessionId: string,
+    payload: PlayerActionPayload | null,
+    run: ActiveTurnRun,
+    onCommitted?: () => void,
+  ): Promise<{ sessionId: string; awaitingPlayer: boolean }> {
+    if (run.cancelled) {
+      throw new TurnCancelledError();
+    }
+
+    let committed: TurnResponse | null = null;
+    let streamError: string | null = null;
+    let total = 3;
+    let done = 0;
+
+    const handleEvent = (evt: TurnStreamEvent): void => {
+      if (run.cancelled) return;
+      switch (evt.event) {
+        case 'turn:started':
+          total = evt.data.reactionsPending + 3;
+          done = 1;
+          this.gameState.beginPhasedTurn(evt.data);
+          break;
+        case 'turn:reaction':
+          done++;
+          this.gameState.applyReaction(evt.data, done, total);
+          break;
+        case 'turn:arbiter':
+          done++;
+          this.gameState.applyArbiter(evt.data, done, total);
+          break;
+        case 'narrative:delta':
+          this.gameState.appendNarrativeToken(evt.data.token);
+          break;
+        case 'narrative:done':
+          done++;
+          this.gameState.applyNarration(evt.data.narration, done, total);
+          break;
+        case 'turn:committed':
+          committed = evt.data;
+          this.gameState.isSyncingWorld.set(true);
+          this.gameState.setTurnResult(evt.data);
+          // Se o próximo turno é de NPC, mantém o estado de carregamento sem piscar o input.
+          if (!evt.data.awaitingPlayer) {
+            this.gameState.isLoading.set(true);
+          }
+          onCommitted?.();
+          if (evt.data.sessionId && evt.data.sessionId !== sessionId) {
+            this.router.navigate(['/game', evt.data.sessionId], { replaceUrl: true });
+          }
+          break;
+        case 'state:synced':
+          this.gameState.applySyncedState(evt.data.sessionId, evt.data.updatedState);
+          break;
+        case 'turn:cancelled':
+          run.cancelled = true;
+          break;
+        case 'turn:error':
+          streamError = evt.data.message;
+          break;
+      }
+    };
+
+    try {
+      await this.api.streamTurn(
+        sessionId,
+        payload ?? { characterName: this.gameState.playerCharacter()?.name },
+        handleEvent,
+        run.abortController.signal,
+      );
+    } catch (err) {
+      if (run.cancelled || (err instanceof Error && err.name === 'AbortError')) {
+        throw new TurnCancelledError();
+      }
+      throw err;
+    } finally {
+      this.gameState.isSyncingWorld.set(false);
+    }
+
+    if (run.cancelled) {
+      throw new TurnCancelledError();
+    }
+    if (streamError) {
+      throw new Error(streamError);
+    }
+    if (!committed) {
+      throw new Error('Stream encerrado sem confirmação de commit do turno.');
+    }
+
+    const res: TurnResponse = committed;
+    return { sessionId: res.sessionId, awaitingPlayer: res.awaitingPlayer };
   }
 
   private async runPhasedTurn(

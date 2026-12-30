@@ -1,3 +1,4 @@
+import { FactSheetLlmSchema } from "@narrative/contracts";
 import type { ActionEvent, FactSheet } from "../../domain/types.js";
 import type { ILogger } from "../../domain/ports.js";
 import { nullLogger } from "../../domain/NullLogger.js";
@@ -67,6 +68,8 @@ export class MemoryService {
       human: consolidateHumanPrompt(oldSheet, sceneEvents, sceneNarrations),
       schemaSpec: FACTS_FORMAT_SPEC,
       validate: validateFactSheet,
+      zodSchema: FactSheetLlmSchema,
+      schemaName: 'fact_sheet',
       compact: true,
     });
     if (!healed) {

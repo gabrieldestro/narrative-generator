@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, ChangeDetectionStrategy } from '@angular/core';
+import { Component, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { MatToolbarModule } from '@angular/material/toolbar';
@@ -14,7 +14,19 @@ import { SettingsService } from '../../core/services/settings.service';
 import { GameStateService } from '../../core/services/game-state.service';
 import { ApiService } from '../../core/services/api.service';
 import { LoggingService } from '../../core/services/logging.service';
-import { DEFAULT_GAME_SETTINGS, type GameSettings } from '../../core/models/game-settings.model';
+import {
+  DEFAULT_GAME_SETTINGS,
+  type GameSettings,
+  type LlmRole,
+  type ModelProfile,
+} from '../../core/models/game-settings.model';
+
+interface RoleMeta {
+  role: LlmRole;
+  label: string;
+  hint: string;
+  defaultTemp: number;
+}
 
 @Component({
   selector: 'ng-settings',
@@ -36,15 +48,82 @@ export class SettingsComponent implements OnInit {
   private readonly log = inject(LoggingService);
   private readonly snackBar = inject(MatSnackBar);
 
+  readonly showAdvancedProfiles = signal(false);
+
+  readonly roleList: RoleMeta[] = [
+    {
+      role: 'structured',
+      label: 'Estruturado (Gate, Extratores, Memória)',
+      hint: 'Modelo rápido com temperatura baixa para extração JSON.',
+      defaultTemp: 0.1,
+    },
+    {
+      role: 'reasoning',
+      label: 'Raciocínio (Árbitro e NPCs)',
+      hint: 'Equilíbrio entre lógica e decisão tática.',
+      defaultTemp: 0.3,
+    },
+    {
+      role: 'creative',
+      label: 'Criativo (Narrador, Observe, Enrich)',
+      hint: 'Prosa mais rica e expressiva.',
+      defaultTemp: 0.75,
+    },
+  ];
+
   /** Rascunho editável — só vai ao localStorage no Salvar. Sair sem salvar descarta. */
   draft: GameSettings = { ...DEFAULT_GAME_SETTINGS };
 
   ngOnInit(): void {
-    this.draft = { ...this.settingsService.settings() };
+    const current = this.settingsService.settings();
+    this.draft = {
+      ...current,
+      ...(current.modelProfiles ? { modelProfiles: { ...current.modelProfiles } } : {}),
+    };
+  }
+
+  toggleAdvancedProfiles(): void {
+    this.showAdvancedProfiles.update((v) => !v);
   }
 
   update(key: string, value: unknown): void {
     this.draft = { ...this.draft, [key]: value };
+  }
+
+  getProfileValue(role: LlmRole, field: keyof ModelProfile): string | number | undefined {
+    return this.draft.modelProfiles?.[role]?.[field];
+  }
+
+  updateProfile(role: LlmRole, field: keyof ModelProfile, rawValue: string | number | undefined): void {
+    const currentProfiles = { ...(this.draft.modelProfiles ?? {}) };
+    const currentRole: ModelProfile = { ...(currentProfiles[role] ?? {}) };
+
+    if (field === 'temperature') {
+      const parsed = rawValue === '' || rawValue === undefined ? undefined : Number(rawValue);
+      if (parsed === undefined || Number.isNaN(parsed)) {
+        delete currentRole.temperature;
+      } else {
+        currentRole.temperature = Math.min(2, Math.max(0, parsed));
+      }
+    } else {
+      const str = typeof rawValue === 'string' ? rawValue.trim() : '';
+      if (!str) {
+        delete currentRole[field];
+      } else {
+        currentRole[field] = str;
+      }
+    }
+
+    if (Object.keys(currentRole).length === 0) {
+      delete currentProfiles[role];
+    } else {
+      currentProfiles[role] = currentRole;
+    }
+
+    this.draft = {
+      ...this.draft,
+      modelProfiles: Object.keys(currentProfiles).length > 0 ? currentProfiles : undefined,
+    };
   }
 
   get isDirty(): boolean {
@@ -66,7 +145,11 @@ export class SettingsComponent implements OnInit {
   }
 
   cancelChanges(): void {
-    this.draft = { ...this.settingsService.settings() };
+    const current = this.settingsService.settings();
+    this.draft = {
+      ...current,
+      ...(current.modelProfiles ? { modelProfiles: { ...current.modelProfiles } } : {}),
+    };
     this.snackBar.open('Alterações descartadas.', 'Fechar', { duration: 3000 });
   }
 

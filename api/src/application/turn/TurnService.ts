@@ -52,8 +52,14 @@ export interface IStepNarrator {
     state: GameState,
     actionLine: string,
     resolution: StepResolution,
-    opts?: { unexpected?: boolean },
+    opts?: { unexpected?: boolean; signal?: AbortSignal },
   ): Promise<string>;
+  narrateStepStream?(
+    state: GameState,
+    actionLine: string,
+    resolution: StepResolution,
+    opts?: { unexpected?: boolean; onToken?: (token: string) => void; signal?: AbortSignal },
+  ): Promise<{ text: string; ttftMs: number }>;
 }
 
 export interface IStepExtractor<T> {
@@ -261,21 +267,46 @@ export class TurnService {
     return this.narrator.narrateStep(state, actionLine, resolution, { unexpected });
   }
 
+  /** Fase `narrate` em streaming de tokens com suporte a cancelamento (`AbortSignal`). */
+  async narrateActionStream(
+    state: GameState,
+    actionLine: string,
+    resolution: StepResolution,
+    unexpected: boolean,
+    onToken?: (token: string) => void,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    if (typeof this.narrator.narrateStepStream === 'function') {
+      const { text } = await this.narrator.narrateStepStream(state, actionLine, resolution, {
+        unexpected,
+        ...(onToken ? { onToken } : {}),
+        ...(signal ? { signal } : {}),
+      });
+      return text;
+    }
+    const text = await this.narrator.narrateStep(state, actionLine, resolution, {
+      unexpected,
+      ...(signal ? { signal } : {}),
+    });
+    if (text) onToken?.(text);
+    return text;
+  }
+
   renderResolutionLine(actor: string, text: string, resolution: StepResolution): string {
     return renderResolution([{ actor, text, outcome: resolution.outcome, reason: resolution.reason }]);
   }
 
   /**
-   * Fase `finish` (commit): scratchpad + ledger + extratores + vitalidade
-   * + cena + memória factual. Muta `state` (cópia de trabalho da saga).
+   * Etapa 1 do commit (imediata, zero chamadas LLM): scratchpad + ledger factual + trace.
+   * Permite entregar a narração imediatamente ao jogador enquanto extratores/memória rodam.
    */
-  async commitTurn(state: GameState, input: CommitTurnInput): Promise<CommitTurnResult> {
+  commitImmediate(
+    state: GameState,
+    input: CommitTurnInput,
+  ): { violentHits: string[]; resolutionLine: string; trace: TurnStep } {
     const roster = this.activeRoster(state);
     const resolutionLine = this.renderResolutionLine(input.actorName, input.actionText, input.resolution);
 
-    // Vitalidade derivada do `hit`: success+violent ⇒ hit piora;
-    // failure violenta ⇒ só auto-dano (ator no próprio `hit`); partial
-    // violenta ⇒ hit piora (houve consequência física).
     const violentHits: string[] = [];
     if (input.resolution.violent) {
       if (input.resolution.outcome === 'failure') {
@@ -295,56 +326,14 @@ export class TurnService {
       const reactor = roster.find((c) => c.name === reaction.who);
       if (reactor && !reactor.isPlayer) {
         this.cpuReflection.recordArbiterResult(
-          reactor, state.turnNumber,
+          reactor,
+          state.turnNumber,
           this.renderResolutionLine(reaction.who, reaction.action, input.resolution),
           reaction.action,
         );
       }
     }
     this.commitEvent(state, input.actorName, input.actionText, input.resolution, input.actorWhere);
-
-    const [inventoryDelta, movementDelta, conditionsDelta] = await Promise.all([
-      this.inventory.extract(state, input.narration),
-      this.movement.extract(state, input.narration),
-      this.conditions.extract(state, input.narration, { violent: input.resolution.violent }),
-    ]);
-    const deltas: StepDeltas = { inventory: inventoryDelta, movement: movementDelta, conditions: conditionsDelta };
-    const merged = this.management.applyStepUpdates(state, input.narration, deltas);
-    state.characters = merged.state.characters;
-    if (merged.state.locations !== undefined) state.locations = merged.state.locations;
-    if (merged.state.concepts !== undefined) state.concepts = merged.state.concepts;
-    let pendingMoves = [...merged.pendingMoves];
-    if (merged.pendingMoves.length > 0) {
-      this.logger.warn('[Commit] moves pendentes', { moves: merged.pendingMoves });
-    }
-
-    // Cena + memória no fim do turno (ausente = turno sem cena).
-    if (this.scene) {
-      for (const name of new Set(violentHits.map((n) => n.toLowerCase()))) {
-        const canonical = state.characters.find((c) => c.name.toLowerCase() === name)?.name ?? name;
-        const next = this.management.advanceVitality(state, canonical, 'worse');
-        state.characters = next.characters;
-      }
-      const sceneNarration = input.sceneDescription
-        ? `${input.sceneDescription}\n\n${input.narration}`
-        : input.narration;
-      const sceneDelta = await this.scene.extractor.extract(state, sceneNarration);
-      const mergedScene = this.management.applySceneUpdates(state, sceneNarration, sceneDelta);
-      state.characters = mergedScene.characters;
-      if (mergedScene.locations !== undefined) state.locations = mergedScene.locations;
-      // Re-tenta os `pendingMoves` contra os locais recém-criados.
-      if (pendingMoves.length > 0) {
-        const retry = this.management.applyMovementDelta(state, sceneNarration, {
-          move: pendingMoves.map((m) => ({ who: m.who, to: m.to })),
-        });
-        state.characters = retry.state.characters;
-        pendingMoves = retry.pendingMoves;
-      }
-      const turnEvents = (state.events ?? []).filter((e) => e.turn === state.turnNumber);
-      state.factSheet = await this.scene.memory.consolidateFacts(
-        state.factSheet, turnEvents, [input.narration], state.turnNumber,
-      );
-    }
 
     const reactedSet = new Set(input.reacted.map((n) => n.toLowerCase()));
     const queue: TurnStep['queue'] = [
@@ -372,7 +361,106 @@ export class TurnService {
       },
     };
 
-    return { pendingMoves, resolutionLine, trace };
+    return { violentHits, resolutionLine, trace };
+  }
+
+  /**
+   * Etapa 2 do commit (pós-processamento): extratores em paralelo (`Promise.allSettled`) +
+   * vitalidade + cena + memória factual. Falha em um extrator é isolada e logada com `warn`.
+   */
+  async runPostProcessing(
+    state: GameState,
+    input: CommitTurnInput,
+    violentHits: string[],
+  ): Promise<{ pendingMoves: { who: string; to: string }[] }> {
+    const [invRes, movRes, condRes] = await Promise.allSettled([
+      this.inventory.extract(state, input.narration),
+      this.movement.extract(state, input.narration),
+      this.conditions.extract(state, input.narration, { violent: input.resolution.violent }),
+    ]);
+
+    const unwrap = <T>(res: PromiseSettledResult<T>, label: string, fallback: T): T => {
+      if (res.status === 'fulfilled') return res.value;
+      this.logger.warn('[PostProcess] extrator falhou, preservando estado anterior', {
+        extractor: label,
+        turnNumber: state.turnNumber,
+        error: res.reason instanceof Error ? res.reason.message : String(res.reason),
+      });
+      return fallback;
+    };
+
+    const deltas: StepDeltas = {
+      inventory: unwrap<InventoryDelta>(invRes, 'inventory', {}),
+      movement: unwrap<MovementDelta>(movRes, 'movement', {}),
+      conditions: unwrap<ConditionsDelta>(condRes, 'conditions', {}),
+    };
+    const merged = this.management.applyStepUpdates(state, input.narration, deltas);
+    state.characters = merged.state.characters;
+    if (merged.state.locations !== undefined) state.locations = merged.state.locations;
+    if (merged.state.concepts !== undefined) state.concepts = merged.state.concepts;
+    let pendingMoves = [...merged.pendingMoves];
+    if (merged.pendingMoves.length > 0) {
+      this.logger.warn('[Commit] moves pendentes', { moves: merged.pendingMoves });
+    }
+
+    if (this.scene) {
+      for (const name of new Set(violentHits.map((n) => n.toLowerCase()))) {
+        const canonical = state.characters.find((c) => c.name.toLowerCase() === name)?.name ?? name;
+        const next = this.management.advanceVitality(state, canonical, 'worse');
+        state.characters = next.characters;
+      }
+      const sceneNarration = input.sceneDescription
+        ? `${input.sceneDescription}\n\n${input.narration}`
+        : input.narration;
+      try {
+        const sceneDelta = await this.scene.extractor.extract(state, sceneNarration);
+        const mergedScene = this.management.applySceneUpdates(state, sceneNarration, sceneDelta);
+        state.characters = mergedScene.characters;
+        if (mergedScene.locations !== undefined) state.locations = mergedScene.locations;
+        if (pendingMoves.length > 0) {
+          const retry = this.management.applyMovementDelta(state, sceneNarration, {
+            move: pendingMoves.map((m) => ({ who: m.who, to: m.to })),
+          });
+          state.characters = retry.state.characters;
+          pendingMoves = retry.pendingMoves;
+        }
+      } catch (err) {
+        this.logger.warn('[PostProcess] extrator de cena falhou, preservando estado anterior', {
+          turnNumber: state.turnNumber,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+
+      try {
+        const turnEvents = (state.events ?? []).filter((e) => e.turn === state.turnNumber);
+        state.factSheet = await this.scene.memory.consolidateFacts(
+          state.factSheet,
+          turnEvents,
+          [input.narration],
+          state.turnNumber,
+        );
+      } catch (err) {
+        this.logger.warn('[PostProcess] consolidação de fatos falhou, preservando ficha anterior', {
+          turnNumber: state.turnNumber,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+
+    return { pendingMoves };
+  }
+
+  /**
+   * Fase `finish` (commit síncrono completo): executa `commitImmediate` + `runPostProcessing`.
+   */
+  async commitTurn(state: GameState, input: CommitTurnInput): Promise<CommitTurnResult> {
+    const immediate = this.commitImmediate(state, input);
+    const post = await this.runPostProcessing(state, input, immediate.violentHits);
+    return {
+      pendingMoves: post.pendingMoves,
+      resolutionLine: immediate.resolutionLine,
+      trace: immediate.trace,
+    };
   }
 
   /** Spotlight rotativo cobrindo todos os ativos: players, depois NPCs (roster). */

@@ -49,6 +49,8 @@ export class AdminController {
     }
 
     const rootId = await this.checkpoints.resolveRootId(sessionId);
+    await this.GameService.waitForCampaign(rootId);
+    const latestState = (await this.checkpoints.resolveSession(sessionId)) ?? state;
     if (payload.settings) {
       this.GameService.updateSettings(rootId, payload.settings);
     }
@@ -59,7 +61,7 @@ export class AdminController {
     const reqLog = this.logger.child({ sessionId, command: payload.command });
     reqLog.info('executeCommand chamado');
 
-    const result = await this.adminCommandService.execute(state, {
+    const result = await this.adminCommandService.execute(latestState, {
       command: payload.command,
       ...(payload.args !== undefined ? { args: payload.args } : {}),
       ...(payload.fields !== undefined ? { fields: payload.fields } : {}),

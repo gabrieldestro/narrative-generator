@@ -43,7 +43,7 @@ function makeSummary(id: string): SavedGameSummary {
 }
 
 function makeBundle(summary: SavedGameSummary): SessionBundle {
-  return { ...summary, schemaVersion: 1, state: makeGameState() };
+  return { ...summary, schemaVersion: 5, state: makeGameState() };
 }
 
 describe('NewGameComponent (Continuar Aventuras)', () => {

@@ -1,3 +1,16 @@
+import {
+  CharacterSheetSchema,
+  ConditionsDeltaSchema,
+  FactSheetLlmSchema,
+  GateRulingsResponseSchema,
+  InventoryDeltaSchema,
+  LocationMapSchema,
+  MovementDeltaSchema,
+  SceneDeltaSchema,
+  StateChangesSchema,
+  StepResolutionSchema,
+} from '@narrative/contracts';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -7,26 +20,7 @@ function isNonEmptyString(value: unknown): value is string {
 }
 
 export function validateStateChanges(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-
-  if (value.inventoryChanges !== undefined && !Array.isArray(value.inventoryChanges)) return false;
-
-  if (value.locationChanges !== undefined) {
-    if (!isRecord(value.locationChanges)) return false;
-    const locationChanges = value.locationChanges;
-    if (locationChanges.discovered !== undefined && !Array.isArray(locationChanges.discovered)) return false;
-    if (locationChanges.newConnections !== undefined && !Array.isArray(locationChanges.newConnections)) return false;
-  }
-
-  if (value.conceptChanges !== undefined) {
-    if (!isRecord(value.conceptChanges)) return false;
-    const conceptChanges = value.conceptChanges;
-    if (conceptChanges.discovered !== undefined && !Array.isArray(conceptChanges.discovered)) return false;
-  }
-
-  if (value.characterLifecycle !== undefined && !Array.isArray(value.characterLifecycle)) return false;
-
-  return true;
+  return StateChangesSchema.safeParse(value).success;
 }
 
 export function normalizeStateChanges(value: unknown): {
@@ -35,12 +29,15 @@ export function normalizeStateChanges(value: unknown): {
   conceptChanges: { discovered: unknown[] };
   characterLifecycle: unknown[];
 } {
-  const record = (validateStateChanges(value) ? value : {}) as Record<string, any>;
+  const parsed = StateChangesSchema.safeParse(value);
+  const record = parsed.success ? parsed.data : {};
   return {
     inventoryChanges: Array.isArray(record.inventoryChanges) ? record.inventoryChanges : [],
     locationChanges: {
       discovered: Array.isArray(record.locationChanges?.discovered) ? record.locationChanges.discovered : [],
-      newConnections: Array.isArray(record.locationChanges?.newConnections) ? record.locationChanges.newConnections : [],
+      newConnections: Array.isArray(record.locationChanges?.newConnections)
+        ? record.locationChanges.newConnections
+        : [],
     },
     conceptChanges: {
       discovered: Array.isArray(record.conceptChanges?.discovered) ? record.conceptChanges.discovered : [],
@@ -50,27 +47,17 @@ export function normalizeStateChanges(value: unknown): {
 }
 
 export function validateCharacterSheet(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  return isNonEmptyString(value.name) && typeof value.description === 'string' && typeof value.personality === 'string' && typeof value.currentLocation === 'string';
+  return CharacterSheetSchema.safeParse(value).success;
 }
 
 export function validateLocationMap(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  const entries = Object.entries(value);
-  // `{}` é válido — significa "ninguém se moveu".
-  if (entries.length === 0) return true;
-  return entries.every(([, location]) => isNonEmptyString(location));
+  return LocationMapSchema.safeParse(value).success;
 }
 
 // Árbitro do step por ação. Validador puro, sem LLM:
 // checa forma; `hit` subset de personagens é filtrado na engine/agente.
 export function validateStepArbiter(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.outcome !== 'success' && value.outcome !== 'partial' && value.outcome !== 'failure') return false;
-  if (typeof value.violent !== 'boolean') return false;
-  if (!isNonEmptyString(value.reason)) return false;
-  if (!Array.isArray(value.hit)) return false;
-  return value.hit.every((name) => typeof name === 'string');
+  return StepResolutionSchema.safeParse(value).success;
 }
 
 // Extratores por categoria. Validadores puros:
@@ -83,42 +70,29 @@ function isWhoItemEntry(value: unknown, itemKey: 'item' | 'to' | 'add'): boolean
 }
 
 export function validateInventoryDelta(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.grab !== undefined) {
-    if (!Array.isArray(value.grab) || !value.grab.every((e) => isWhoItemEntry(e, 'item'))) return false;
-  }
-  if (value.drop !== undefined) {
-    if (!Array.isArray(value.drop) || !value.drop.every((e) => isWhoItemEntry(e, 'item'))) return false;
-  }
-  return true;
+  return InventoryDeltaSchema.safeParse(value).success;
 }
 
 export function validateMovementDelta(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.move !== undefined) {
-    if (!Array.isArray(value.move) || !value.move.every((e) => isWhoItemEntry(e, 'to'))) return false;
-  }
-  return true;
+  return MovementDeltaSchema.safeParse(value).success;
 }
 
 export function validateConditionsDelta(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.conditions !== undefined) {
-    if (!Array.isArray(value.conditions) || !value.conditions.every((e) => isWhoItemEntry(e, 'add'))) return false;
-  }
-  return true;
+  return ConditionsDeltaSchema.safeParse(value).success;
 }
 
 function cleanEntries<T>(value: unknown, key: string, itemKey: 'item' | 'to' | 'add'): T[] {
   if (!isRecord(value)) return [];
   const list = value[key];
-  if (list === undefined) return [];
   if (!Array.isArray(list)) return [];
   return list.filter((e): e is T => isWhoItemEntry(e, itemKey));
 }
 
 /** Normaliza descartando só as entradas malformadas (nunca o objeto). */
-export function normalizeInventoryDelta(value: unknown): { grab: { who: string; item: string }[]; drop: { who: string; item: string }[] } {
+export function normalizeInventoryDelta(value: unknown): {
+  grab: { who: string; item: string }[];
+  drop: { who: string; item: string }[];
+} {
   return {
     grab: cleanEntries(value, 'grab', 'item'),
     drop: cleanEntries(value, 'drop', 'item'),
@@ -137,21 +111,12 @@ export function normalizeConditionsDelta(value: unknown): { conditions: { who: s
 const GATE_CHANNELS = ['saw', 'heard', 'stake', 'none'] as const;
 
 export function validateGateRulings(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.rulings !== undefined) {
-    if (!Array.isArray(value.rulings)) return false;
-    for (const r of value.rulings) {
-      if (!isRecord(r)) return false;
-      if (!isNonEmptyString(r.who)) return false;
-      if (typeof r.allow !== 'boolean') return false;
-      if (typeof r.channel !== 'string' || !(GATE_CHANNELS as readonly string[]).includes(r.channel)) return false;
-      if (typeof r.why !== 'string') return false;
-    }
-  }
-  return true;
+  return GateRulingsResponseSchema.safeParse(value).success;
 }
 
-export function normalizeGateRulings(value: unknown): { rulings: { who: string; allow: boolean; channel: string; why: string }[] } {
+export function normalizeGateRulings(
+  value: unknown,
+): { rulings: { who: string; allow: boolean; channel: string; why: string }[] } {
   if (!isRecord(value) || !Array.isArray(value.rulings)) return { rulings: [] };
   const rulings: { who: string; allow: boolean; channel: string; why: string }[] = [];
   for (const r of value.rulings) {
@@ -170,36 +135,8 @@ export function normalizeGateRulings(value: unknown): { rulings: { who: string; 
 }
 
 // Cena-extrator e memória factual — validadores puros.
-// Validadores puros: forma no topo; a fusão descarta a entrada inválida
-// (nome desconhecido, sem grounding/evidência), não o objeto inteiro.
-
 export function validateSceneDelta(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.new_locations !== undefined) {
-    if (!Array.isArray(value.new_locations)) return false;
-    for (const l of value.new_locations) {
-      if (!isRecord(l) || !isNonEmptyString(l.name) || typeof l.desc !== 'string') return false;
-    }
-  }
-  if (value.new_npcs !== undefined) {
-    if (!Array.isArray(value.new_npcs)) return false;
-    for (const n of value.new_npcs) {
-      if (!isRecord(n) || !isNonEmptyString(n.name) || typeof n.desc !== 'string' || typeof n.where !== 'string') return false;
-    }
-  }
-  for (const key of ['dead', 'lost'] as const) {
-    if (value[key] !== undefined) {
-      if (!Array.isArray(value[key]) || !(value[key] as unknown[]).every((n) => typeof n === 'string')) return false;
-    }
-  }
-  if (value.healed !== undefined) {
-    if (!Array.isArray(value.healed)) return false;
-    for (const h of value.healed) {
-      if (!isRecord(h) || !isNonEmptyString(h.who)) return false;
-      if (h.what !== undefined && typeof h.what !== 'string') return false;
-    }
-  }
-  return true;
+  return SceneDeltaSchema.safeParse(value).success;
 }
 
 export interface NormalizedSceneDelta {
@@ -213,7 +150,7 @@ export interface NormalizedSceneDelta {
 export function normalizeSceneDelta(value: unknown): NormalizedSceneDelta {
   const empty: NormalizedSceneDelta = { new_locations: [], new_npcs: [], dead: [], lost: [], healed: [] };
   if (!isRecord(value)) return empty;
-  const out: NormalizedSceneDelta = { ...empty, new_locations: [], new_npcs: [], dead: [], lost: [], healed: [] };
+  const out: NormalizedSceneDelta = { new_locations: [], new_npcs: [], dead: [], lost: [], healed: [] };
   if (Array.isArray(value.new_locations)) {
     for (const l of value.new_locations) {
       if (isRecord(l) && isNonEmptyString(l.name)) {
@@ -253,18 +190,7 @@ const FACT_MAX = 10;
 const THREAD_MAX = 10;
 
 export function validateFactSheet(value: unknown): boolean {
-  if (!isRecord(value)) return false;
-  if (value.facts !== undefined) {
-    if (!Array.isArray(value.facts) || !value.facts.every((f) => typeof f === 'string')) return false;
-  }
-  if (value.threads !== undefined) {
-    if (!Array.isArray(value.threads)) return false;
-    for (const t of value.threads) {
-      if (!isRecord(t) || !isNonEmptyString(t.id) || typeof t.text !== 'string') return false;
-      if (t.status !== 'open' && t.status !== 'closed') return false;
-    }
-  }
-  return true;
+  return FactSheetLlmSchema.safeParse(value).success;
 }
 
 export interface NormalizedFactSheet {
@@ -286,7 +212,6 @@ export function normalizeFactSheet(value: unknown): NormalizedFactSheet {
       if (t.status !== 'open' && t.status !== 'closed') continue;
       threads.push({ id: t.id, text: t.text, status: t.status });
     }
-    // Mantém redação original; prioriza abertas no corte.
     const open = threads.filter((t) => t.status === 'open').slice(0, THREAD_MAX);
     const closed = threads.filter((t) => t.status === 'closed');
     const room = Math.max(0, THREAD_MAX - open.length);

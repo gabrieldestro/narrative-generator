@@ -1,3 +1,4 @@
+import { InventoryDeltaSchema } from "@narrative/contracts";
 import type { GameState, InventoryDelta } from "../../../domain/types.js";
 import type { LlmClient } from "../../shared/LlmClient.js";
 import type { IStructuredResolver } from "../../shared/StructuredResolver.js";
@@ -43,6 +44,8 @@ export class InventoryService extends ExtractorBase<InventoryDelta> {
       human: inventoryHumanPrompt(state, stepNarration),
       schemaSpec: this.formatSpec,
       validate: validateInventoryDelta,
+      zodSchema: InventoryDeltaSchema,
+      schemaName: 'inventory_delta',
       compact: true,
     });
     if (!healed) return {};

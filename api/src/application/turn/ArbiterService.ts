@@ -1,3 +1,4 @@
+import { StepResolutionSchema } from "@narrative/contracts";
 import { SystemMessage, HumanMessage } from "@langchain/core/messages";
 import type { GameState, StepAction, StepOutcome, StepResolution } from "../../domain/types.js";
 import type { LlmClient } from "../shared/LlmClient.js";
@@ -38,6 +39,8 @@ export class ArbiterService {
       human: stepArbiterHumanPrompt(state, action, reactions),
       schemaSpec: STEP_ARBITER_FORMAT_SPEC,
       validate: validateStepArbiter,
+      zodSchema: StepResolutionSchema,
+      schemaName: 'step_resolution',
       compact: true,
     });
     if (!healed) {

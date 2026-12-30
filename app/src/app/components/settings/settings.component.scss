@@ -243,6 +243,49 @@ mat-toolbar {
   }
 }
 
+// ─── Avançado: Modelos por Papel ────────────────────────────────
+.settings-advanced {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--divider);
+}
+
+.settings-advanced__toggle {
+  align-self: flex-start;
+  border-color: var(--border-light) !important;
+  color: var(--text-secondary) !important;
+}
+
+.settings-advanced__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.settings-role-card {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.settings-role-card__header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.settings-role-card__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.75rem;
+}
+
 // ─── Sobre ──────────────────────────────────────────────────────
 .settings-about__text {
   font-family: 'Georgia', serif;

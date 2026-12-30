@@ -64,6 +64,10 @@ export class GameStateService {
   readonly turnActor = signal<string | null>(null);
   readonly turnProgress = signal<TurnProgress | null>(null);
   readonly pendingMessages = signal<PendingMessage[]>([]);
+  /** Texto incremental da narração em streaming SSE. */
+  readonly streamingNarrative = signal<string>('');
+  /** Indica sincronização de extratores/memória em background após entrega da narração. */
+  readonly isSyncingWorld = signal<boolean>(false);
 
   // Trace do turno (ator + reatores), fechado no `finish`.
   readonly stepTrace = signal<TurnStep[]>([]);
@@ -144,12 +148,26 @@ export class GameStateService {
     this.turnProgress.set({ label: `Árbitro: ${res.outcome}`, done, total });
   }
 
+  /** Fase `narrate` (streaming): acumula token ao vivo. */
+  appendNarrativeToken(token: string): void {
+    this.streamingNarrative.update((prev) => prev + token);
+  }
+
   /** Fase `narrate`: prosa antes do commit. */
   applyNarration(narration: string, done: number, total: number): void {
+    this.streamingNarrative.set('');
     this.pendingMessages.update(m => [...m, { type: 'narrative', text: narration }]);
     this.turnPhase.set('awaiting_finish');
     const actor = this.turnActor() ?? '';
     this.turnProgress.set({ label: actor ? `${actor} narrado` : 'Narrado', done, total });
+  }
+
+  /** Atualiza o estado lateral quando o pós-processamento em background termina (`state:synced`). */
+  applySyncedState(sessionId: string, updatedState: GameState): void {
+    if (this.sessionId() === sessionId) {
+      this.gameState.set(updatedState);
+    }
+    this.isSyncingWorld.set(false);
   }
 
   clearPhasedTurn(): void {
@@ -158,6 +176,7 @@ export class GameStateService {
     this.turnActor.set(null);
     this.turnProgress.set(null);
     this.pendingMessages.set([]);
+    this.streamingNarrative.set('');
   }
 
   setObservation(result: ObserveResponse): void {

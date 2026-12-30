@@ -122,4 +122,23 @@ export class CheckpointService {
     this.logger.debug('Checkpoint persistido', { checkpointId, parentId, turnNumber: state.turnNumber });
     return bundle;
   }
+
+  /**
+   * Atualiza o estado de um checkpoint recém-criado após o término do pós-processamento
+   * assíncrono (extratores + memória), preservando metadados e escrita atômica no disco.
+   */
+  public async updateCheckpointState(checkpointId: string, updatedState: GameState): Promise<void> {
+    this.sessionRepo.saveSession(checkpointId, updatedState);
+    const existing = await this.checkpointRepo.get(checkpointId);
+    if (!existing) return;
+    const updatedBundle: SessionBundle = {
+      ...existing,
+      updatedAt: new Date().toISOString(),
+      turnNumber: updatedState.turnNumber,
+      lastNarrative: updatedState.history.length > 0 ? updatedState.history[updatedState.history.length - 1]! : existing.lastNarrative,
+      state: updatedState,
+    };
+    await this.checkpointRepo.save(updatedBundle);
+    this.logger.debug('Checkpoint sincronizado após pós-processamento', { checkpointId });
+  }
 }

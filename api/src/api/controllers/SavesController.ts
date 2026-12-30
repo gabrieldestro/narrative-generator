@@ -1,6 +1,7 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import type { SessionRepository } from '../../infrastructure/persistence/SessionRepository.js';
 import { CheckpointRepository } from '../../infrastructure/persistence/CheckpointRepository.js';
+import type { PostProcessQueue } from '../../application/turn/PostProcessQueue.js';
 import type { ILogger } from '../../domain/ports.js';
 import { nullLogger } from '../../domain/NullLogger.js';
 
@@ -12,6 +13,7 @@ export class SavesController {
     private readonly checkpointRepo: CheckpointRepository,
     private readonly sessionRepo: SessionRepository,
     logger?: ILogger,
+    private readonly postProcessQueue?: PostProcessQueue,
   ) {
     this.logger = logger ?? nullLogger;
   }
@@ -36,6 +38,7 @@ export class SavesController {
     reply: FastifyReply
   ): Promise<void> {
     const { rootId } = req.params;
+    await this.postProcessQueue?.waitFor(rootId);
     const history = await this.checkpointRepo.listByRootId(rootId);
     this.logger.debug('Listando histórico de checkpoints da campanha', { rootId, count: history.length });
     return reply.status(200).send(history);
@@ -46,6 +49,11 @@ export class SavesController {
     reply: FastifyReply
   ): Promise<void> {
     const options = req.body ?? {};
+    if (options.rootId) {
+      await this.postProcessQueue?.waitFor(options.rootId);
+    } else {
+      await this.postProcessQueue?.drainAll();
+    }
     const result = await this.checkpointRepo.prune(options);
     this.logger.info('Checkpoints podados', { deleted: result.deleted, kept: result.kept });
     return reply.status(200).send(result);
@@ -71,6 +79,10 @@ export class SavesController {
     reply: FastifyReply
   ): Promise<void> {
     const { sessionId } = req.params;
+    const existing = await this.checkpointRepo.get(sessionId);
+    if (existing?.rootId) {
+      await this.postProcessQueue?.waitFor(existing.rootId);
+    }
     await this.checkpointRepo.delete(sessionId);
     this.sessionRepo.deleteSession(sessionId);
     this.logger.info('Save apagado', { sessionId });
@@ -87,6 +99,7 @@ export class SavesController {
     reply: FastifyReply
   ): Promise<void> {
     const { rootId } = req.params;
+    await this.postProcessQueue?.waitFor(rootId);
     const deletedIds = await this.checkpointRepo.deleteByRootId(rootId);
     for (const id of deletedIds) {
       this.sessionRepo.deleteSession(id);

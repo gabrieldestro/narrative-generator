@@ -22,7 +22,7 @@ function makeGameState(): GameState {
 
 function makeBundle(id: string): SessionBundle {
   return {
-    schemaVersion: 1,
+    schemaVersion: 5,
     id,
     rootId: id,
     parentId: null,

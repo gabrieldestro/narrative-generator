@@ -13,6 +13,7 @@ import { NarrativeMessageComponent, type NarrativeMessage } from './narrative-me
 export class NarrativePanelComponent {
   readonly gameState = inject(GameStateService);
   readonly scrollContainer = viewChild<ElementRef<HTMLElement>>('scrollContainer');
+  private userScrolledUp = false;
 
   readonly messages = computed<NarrativeMessage[]>(() => {
     const history = this.gameState.history();
@@ -47,7 +48,7 @@ export class NarrativePanelComponent {
         text: parsed.isInitial ? 'Início da Aventura' : `Turno ${parsed.turnNumber}`,
         turnNumber: parsed.turnNumber
       });
-      
+
       // If we have actions parsed from this turn, push them
       if (parsed.actions) {
         msgs.push({
@@ -56,7 +57,7 @@ export class NarrativePanelComponent {
           turnNumber: parsed.turnNumber
         });
       }
-      
+
       // Push the narrative text
       msgs.push({
         type: 'narrative',
@@ -87,11 +88,19 @@ export class NarrativePanelComponent {
   constructor() {
     afterRenderEffect(() => {
       this.messages();
+      this.gameState.streamingNarrative();
       const el = this.scrollContainer()?.nativeElement;
-      if (el) {
+      if (el && !this.userScrolledUp) {
         el.scrollTop = el.scrollHeight;
       }
     });
+  }
+
+  onScroll(): void {
+    const el = this.scrollContainer()?.nativeElement;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    this.userScrolledUp = distanceFromBottom > 80;
   }
 
   private parseHistoryEntry(entry: string): { turnNumber: number, actions?: string, narrative: string, isInitial: boolean, isObservation?: boolean, isNarration?: boolean } {
@@ -122,14 +131,14 @@ export class NarrativePanelComponent {
         isNarration: true
       };
     }
-    
+
     const turnMatch = entry.match(/^Turno (\d+):/i);
     const turnNumber = turnMatch ? parseInt(turnMatch[1], 10) : 1;
-    
+
     // Formato antigo (compatibilidade): "Turno X:\nAções: ...\nNarrativa: <prosa>"
     const actionsMatch = entry.match(/Ações:\s*([\s\S]*?)(?=\nNarrativa:)/i);
     const actions = actionsMatch ? actionsMatch[1].trim() : undefined;
-    
+
     const narrativeMatch = entry.match(/Narrativa:\s*([\s\S]*)$/i);
     let narrative: string;
     if (narrativeMatch) {
@@ -140,7 +149,7 @@ export class NarrativePanelComponent {
     } else {
       narrative = entry;
     }
-    
+
     return {
       turnNumber,
       actions,
@@ -149,4 +158,3 @@ export class NarrativePanelComponent {
     };
   }
 }
-

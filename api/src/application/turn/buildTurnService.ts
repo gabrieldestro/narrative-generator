@@ -2,6 +2,7 @@ import type { BaseChatModel } from '@langchain/core/language_models/chat_models'
 import type { ILogger } from '../../domain/ports.js';
 import { DEFAULT_SETTINGS, type GameSettings } from '../../domain/types.js';
 import { LlmClient } from '../shared/LlmClient.js';
+import { LlmRouter } from '../shared/LlmRouter.js';
 import { PromptJsonResolver } from '../shared/StructuredResolver.js';
 import { SelfHealingService } from '../shared/selfHealing/SelfHealingService.js';
 import { ArbiterService } from './ArbiterService.js';
@@ -20,43 +21,79 @@ import { LlmContentLogger } from '../../infrastructure/logging/LlmContentLogger.
 import { TurnService } from './TurnService.js';
 
 /**
- * Monta o orquestrador do turno com 1 `LlmClient` compartilhado,
- * 1 `IStructuredResolver` (`PromptJsonResolver` default) e 1 agente por papel,
- * cada um com sua `temperature`. `ToolCallResolver` futuro = trocar 1 binding.
+ * Monta o orquestrador do turno com roteamento multi-modelo por papel (`LlmRouter`):
+ * - `'structured'`: Gate, Extratores e Memória (temperatura baixa, saída estruturada)
+ * - `'reasoning'`: Árbitro (raciocínio lógico)
+ * - `'creative'`: Narrador (prosa expressiva)
+ * Quando `router` não é informado (testes unitários), usa `llmModel` em todos os papéis.
  */
 export function buildTurnService(
   llmModel: BaseChatModel,
-  WorldService: WorldService,
-  CharacterService: CharacterService,
+  worldService: WorldService,
+  characterService: CharacterService,
   llmService: LlmService,
   logger: ILogger,
   llmCallLogger?: LlmCallLogger,
   llmContentLogger?: LlmContentLogger,
-  /** F2: settings do escopo (default = global anterior). */
   settings: GameSettings = { ...DEFAULT_SETTINGS },
+  router?: LlmRouter,
 ): TurnService {
-  const client = new LlmClient(llmModel, llmCallLogger, logger, llmContentLogger);
-  const resolver = new PromptJsonResolver(llmModel, llmCallLogger, logger, settings, llmContentLogger);
-  const selfHealing = new SelfHealingService(llmModel, llmCallLogger, logger, settings);
-  const arbiter = new ArbiterService(client, resolver, selfHealing);
-  const gate = new GateService(client, resolver);
+  const structuredClient = router
+    ? router.createClient('structured', settings, llmCallLogger, logger, llmContentLogger)
+    : new LlmClient(llmModel, llmCallLogger, logger, llmContentLogger, { role: 'structured', model: settings.model });
+  const structuredResolver = router
+    ? router.createResolver('structured', settings, llmCallLogger, logger, llmContentLogger)
+    : new PromptJsonResolver(llmModel, llmCallLogger, logger, settings, llmContentLogger, {
+        role: 'structured',
+        ...(settings.model ? { model: settings.model } : {}),
+        ...(settings.apiUrl ? { apiUrl: settings.apiUrl } : {}),
+      });
+
+  const reasoningResolved = router ? router.getForRole('reasoning', settings) : undefined;
+  const reasoningModel = reasoningResolved?.model ?? llmModel;
+  const reasoningClient = router
+    ? router.createClient('reasoning', settings, llmCallLogger, logger, llmContentLogger)
+    : new LlmClient(llmModel, llmCallLogger, logger, llmContentLogger, { role: 'reasoning', model: settings.model });
+  const reasoningResolver = router
+    ? router.createResolver('reasoning', settings, llmCallLogger, logger, llmContentLogger)
+    : new PromptJsonResolver(llmModel, llmCallLogger, logger, settings, llmContentLogger, {
+        role: 'reasoning',
+        ...(settings.model ? { model: settings.model } : {}),
+        ...(settings.apiUrl ? { apiUrl: settings.apiUrl } : {}),
+      });
+  const reasoningSelfHealing = new SelfHealingService(reasoningModel, llmCallLogger, logger, settings);
+
+  const creativeResolved = router ? router.getForRole('creative', settings) : undefined;
+  const creativeModel = creativeResolved?.model ?? llmModel;
+  const creativeClient = router
+    ? router.createClient('creative', settings, llmCallLogger, logger, llmContentLogger)
+    : new LlmClient(llmModel, llmCallLogger, logger, llmContentLogger, { role: 'creative', model: settings.model });
+  const creativeSelfHealing = new SelfHealingService(creativeModel, llmCallLogger, logger, settings);
+
+  const arbiter = new ArbiterService(reasoningClient, reasoningResolver, reasoningSelfHealing);
+  const gate = new GateService(structuredClient, structuredResolver);
   const narrator = new NarratorService(
-    client, selfHealing, settings, llmCallLogger, logger, llmContentLogger,
+    creativeClient,
+    creativeSelfHealing,
+    settings,
+    llmCallLogger,
+    logger,
+    llmContentLogger,
     llmService.summarizeMemory.bind(llmService),
   );
   const scene = {
-    extractor: new SceneService(client, resolver),
-    memory: new MemoryService(client, resolver, logger),
+    extractor: new SceneService(structuredClient, structuredResolver),
+    memory: new MemoryService(structuredClient, structuredResolver, logger),
   };
   return new TurnService(
     arbiter,
     gate,
     narrator,
-    new InventoryService(client, resolver),
-    new MovementService(client, resolver),
-    new ConditionsService(client, resolver),
-    WorldService,
-    CharacterService,
+    new InventoryService(structuredClient, structuredResolver),
+    new MovementService(structuredClient, structuredResolver),
+    new ConditionsService(structuredClient, structuredResolver),
+    worldService,
+    characterService,
     settings,
     logger,
     scene,

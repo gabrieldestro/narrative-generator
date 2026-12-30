@@ -4,9 +4,10 @@ import { Observable, tap, map } from 'rxjs';
 import { LoggingService } from './logging.service';
 import { SettingsService } from './settings.service';
 import { API_BASE_URL } from '../tokens/api-base-url.token';
+import { SseStreamParser } from './sse-parser';
 import type { GameSettings } from '../models/game-settings.model';
 import type { WorldTemplate } from '../models/world-template.model';
-import type { CreateGamePayload, CreateGameResponse, PlayerActionPayload, TurnResponse, StartTurnResponse, ReactTurnResponse, ArbiterTurnResponse, TurnNarrateResponse, TurnStatusResponse, GameStateResponse, ObserveResponse, NarrateResponse, EnrichPayload, EnrichResponse, SaveWorldResponse, AdminCommandPayload, AdminCommandResponse } from '../models/api-payloads.model';
+import type { CreateGamePayload, CreateGameResponse, PlayerActionPayload, TurnResponse, TurnStreamEvent, StartTurnResponse, ReactTurnResponse, ArbiterTurnResponse, TurnNarrateResponse, TurnStatusResponse, GameStateResponse, ObserveResponse, NarrateResponse, EnrichPayload, EnrichResponse, SaveWorldResponse, AdminCommandPayload, AdminCommandResponse } from '../models/api-payloads.model';
 import type { SavedGameSummary, SessionBundle, PruneResponse } from '../models/session-save.model';
 
 @Injectable({ providedIn: 'root' })
@@ -24,9 +25,11 @@ export class ApiService {
       godMode: s.godMode,
       unexpectedEventChance: s.unexpectedEventChance,
       narrationSize: s.narrationSize,
+      structuredMode: s.structuredMode ?? 'json-schema',
       apiUrl: s.apiUrl,
       model: s.model,
       apiToken: s.apiToken,
+      ...(s.modelProfiles ? { modelProfiles: s.modelProfiles } : {}),
     };
   }
 
@@ -47,6 +50,69 @@ export class ApiService {
         error: (err) => this.log.error('ApiService.createGame falhou', err, { mode: payload.mode }),
       }),
     );
+  }
+
+  /**
+   * Stream SSE único server-driven (`POST /api/games/:sessionId/turn/stream`).
+   * Usa `fetch()` + `ReadableStream` + `AbortController` para cancelamento imediato.
+   */
+  async streamTurn(
+    sessionId: string,
+    payload: PlayerActionPayload,
+    onEvent: (event: TurnStreamEvent) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const body = { ...payload, settings: this.buildEngineSettings() };
+    const response = await fetch(`${this.baseUrl}/games/${sessionId}/turn/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify(body),
+      signal,
+    });
+
+    if (!response.ok) {
+      let detail = `HTTP ${response.status}`;
+      try {
+        const errBody = (await response.json()) as { error?: string };
+        if (errBody?.error) detail = errBody.error;
+      } catch {
+        // mantém status HTTP
+      }
+      throw new Error(detail);
+    }
+
+    if (!response.body) {
+      throw new Error('Resposta SSE sem corpo legível.');
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    const parser = new SseStreamParser();
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const text = decoder.decode(value, { stream: true });
+        for (const evt of parser.push(text)) {
+          onEvent(evt);
+        }
+      }
+      const tail = decoder.decode();
+      if (tail) {
+        for (const evt of parser.push(tail)) {
+          onEvent(evt);
+        }
+      }
+      for (const evt of parser.flush()) {
+        onEvent(evt);
+      }
+    } finally {
+      reader.releaseLock();
+    }
   }
 
   /** Fase `start`: ação+dado+gate. Sem `playerText`, avança NPC pela rotação. */

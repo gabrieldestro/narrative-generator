@@ -1,0 +1,17 @@
+{
+  "name": "narrative-generator-monorepo",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "api",
+    "app"
+  ],
+  "scripts": {
+    "build:contracts": "npm run build --workspace=@narrative/contracts",
+    "test:contracts": "npm test --workspace=@narrative/contracts",
+    "verify:api": "npm run verify --workspace=narrative_generator_with_ai",
+    "verify:app": "npm run lint --workspace=app && npm run build --workspace=app -- --configuration=development",
+    "verify:all": "npm run build:contracts && npm run test:contracts && npm run verify:api && npm run verify:app",
+    "test:all": "npm run test:contracts && npm test --workspace=narrative_generator_with_ai && npm test --workspace=app -- --watch=false --browsers=ChromeHeadless"
+  }
+}

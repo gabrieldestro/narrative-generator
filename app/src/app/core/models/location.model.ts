@@ -1,6 +1,1 @@
-export interface Location {
-  id: string;
-  name: string;
-  description: string;
-  connectedTo: string[];
-}
+export type { Location } from '@narrative/contracts';

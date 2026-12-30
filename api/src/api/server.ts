@@ -22,10 +22,12 @@ import { SavesController } from './controllers/SavesController.js';
 import { AdminController } from './controllers/AdminController.js';
 import { EnrichController } from './controllers/EnrichController.js';
 import { registerGameRoutes } from './routes/gameRoutes.js';
+import { zodValidatorCompiler } from './zodValidator.js';
 import { PinoLogger } from '../infrastructure/logging/PinoLogger.js';
 import { LlmCallLogger } from '../infrastructure/logging/LlmCallLogger.js';
 import { LlmContentLogger } from '../infrastructure/logging/LlmContentLogger.js';
-import { LlmModelPool } from '../application/shared/LlmConnection.js';
+import { LlmModelPool, type LlmConnectionOptions } from '../application/shared/LlmConnection.js';
+import { LlmRouter } from '../application/shared/LlmRouter.js';
 import type { BaseChatModel } from '@langchain/core/language_models/chat_models';
 import type { GameSettings } from '../domain/types.js';
 import type { ILogger } from '../domain/ports.js';
@@ -44,6 +46,7 @@ export async function buildApp(options: AppOptions = {}) {
   const app = Fastify({
     logger: false,
   });
+  app.setValidatorCompiler(zodValidatorCompiler);
   app.addHook('onRequest', async (_request, _reply) => {
     logger.debug('Requisição recebida');
   });
@@ -79,30 +82,46 @@ export async function buildApp(options: AppOptions = {}) {
   const llmContentLogger = new LlmContentLogger('logs/llm_content.jsonl', { logger });
 
   const modelPool = new LlmModelPool(undefined, { logger });
-  const resolveModel = (settings?: Partial<GameSettings>): BaseChatModel => {
+  const resolveModel = (opts?: LlmConnectionOptions | Partial<GameSettings>): BaseChatModel => {
     if (options.llmModelFactory) {
-      return options.llmModelFactory(settings as GameSettings);
+      return options.llmModelFactory(opts as GameSettings);
     }
     if (options.llmModel) {
       return options.llmModel;
     }
-    return modelPool.get(settings);
+    return modelPool.get(opts);
   };
+  const llmRouter = new LlmRouter((opts) => resolveModel(opts));
 
-  const llmModel = resolveModel();
+  const llmModel = llmRouter.getForRole('creative').model;
   const llmService = new LlmService(llmModel, {}, llmCallLogger, logger, llmContentLogger);
 
   const worldService = new WorldService(llmService, logger);
-  // 1 grafo de serviços isolado por campanha (modelo LLM + orquestrador +
+  // 1 grafo de serviços isolado por campanha (roteador multi-modelo + orquestrador +
   // llmService + characterService construídos com os settings daquele rootId).
   const scopeStore = new SessionScopeStore(
     undefined,
     (settings) => {
-      const scopeModel = resolveModel(settings);
-      const scopeLlm = new LlmService(scopeModel, settings, llmCallLogger, logger, llmContentLogger);
+      const creativeModel = llmRouter.getForRole('creative', settings).model;
+      const reasoningModel = llmRouter.getForRole('reasoning', settings).model;
+      const scopeLlm = new LlmService(creativeModel, settings, llmCallLogger, logger, llmContentLogger);
+      const scopeReasoningLlm =
+        reasoningModel === creativeModel
+          ? scopeLlm
+          : new LlmService(reasoningModel, settings, llmCallLogger, logger, llmContentLogger);
       const scopeWorld = new WorldService(scopeLlm, logger);
-      const scopeChars = new CharacterService(scopeLlm, settings, logger);
-      const scopeOrchestrator = buildTurnService(scopeModel, scopeWorld, scopeChars, scopeLlm, logger, llmCallLogger, llmContentLogger, settings);
+      const scopeChars = new CharacterService(scopeReasoningLlm, settings, logger);
+      const scopeOrchestrator = buildTurnService(
+        creativeModel,
+        scopeWorld,
+        scopeChars,
+        scopeLlm,
+        logger,
+        llmCallLogger,
+        llmContentLogger,
+        settings,
+        llmRouter,
+      );
       return { orchestrator: scopeOrchestrator, llmService: scopeLlm, characterService: scopeChars };
     },
     { ttlMs: 60 * 60 * 1000, maxScopes: 100 },
@@ -111,7 +130,17 @@ export async function buildApp(options: AppOptions = {}) {
   const characterService = new CharacterService(llmService, {}, logger);
   const sessionFactory = new SessionFactory(undefined, undefined, undefined, llmService, worldRepo);
   // O orquestrador recebe os agentes por DI (nunca `LlmService`).
-  const orchestrator = buildTurnService(llmModel, worldService, characterService, llmService, logger, llmCallLogger, llmContentLogger);
+  const orchestrator = buildTurnService(
+    llmModel,
+    worldService,
+    characterService,
+    llmService,
+    logger,
+    llmCallLogger,
+    llmContentLogger,
+    undefined,
+    llmRouter,
+  );
   const gameService = new GameService({
     llmService,
     characterService,
@@ -146,6 +175,7 @@ export async function buildApp(options: AppOptions = {}) {
     checkpointRepo,
     sessionRepo,
     logger,
+    gameService.getPostProcessQueue(),
   );
 
   const adminController = new AdminController(
@@ -182,6 +212,7 @@ export async function buildApp(options: AppOptions = {}) {
   cleanupInterval.unref();
   app.addHook('onClose', async () => {
     clearInterval(cleanupInterval);
+    await gameService.getPostProcessQueue().drainAll();
     await Promise.all([llmCallLogger.flush(), llmContentLogger.flush()]);
   });
 

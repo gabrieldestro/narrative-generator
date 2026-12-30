@@ -19,7 +19,9 @@ app/.angular/
 .DS_Store
 Thumbs.db
 
-# ─── Root ───
+# ─── Root & Workspaces ───
+node_modules/
+packages/*/dist/
 docs/
 next_steps.md
 **/env

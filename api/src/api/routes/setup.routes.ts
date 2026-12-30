@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import { CreateGameBodySchema, SaveWorldBodySchema } from '@narrative/contracts';
 import type { WorldTemplate } from '../../domain/types.js';
 import type { CreateGameRequestBody, SetupController } from '../controllers/SetupController.js';
 
@@ -7,39 +8,24 @@ export function registerSetupRoutes(fastify: FastifyInstance, controller: SetupC
   fastify.get('/api/worlds', (req, reply) => controller.listWorlds(req, reply));
 
   // Salva um cenário customizado como template reutilizável (não cria jogo)
-  fastify.post<{ Body: Partial<WorldTemplate> }>('/api/worlds', {
-    schema: {
-      body: {
-        type: 'object',
-        required: ['name', 'worldContext'],
-        properties: {
-          name: { type: 'string' },
-          description: { type: 'string' },
-          narrativeStyle: { type: 'string' },
-          writingStyle: { type: 'string' },
-          worldContext: { type: 'string' },
-          characters: { type: 'array' },
-          locations: { type: 'array' },
-          concepts: { type: 'array' },
-        },
+  fastify.post<{ Body: Partial<WorldTemplate> }>(
+    '/api/worlds',
+    {
+      schema: {
+        body: SaveWorldBodySchema,
       },
     },
-  }, (req, reply) => controller.saveWorld(req, reply));
+    (req, reply) => controller.saveWorld(req, reply),
+  );
 
   // Cria um novo jogo
-  fastify.post<{ Body: CreateGameRequestBody }>('/api/games/new', {
-    schema: {
-      body: {
-        type: 'object',
-        required: ['mode'],
-        properties: {
-          mode: { type: 'string', enum: ['template', 'custom'] },
-          templateName: { type: 'string' },
-          customPrompt: { type: 'string' },
-          world: { type: 'object', additionalProperties: true },
-          settings: { type: 'object', additionalProperties: true },
-        },
+  fastify.post<{ Body: CreateGameRequestBody }>(
+    '/api/games/new',
+    {
+      schema: {
+        body: CreateGameBodySchema,
       },
     },
-  }, (req, reply) => controller.createGame(req, reply));
+    (req, reply) => controller.createGame(req, reply),
+  );
 }

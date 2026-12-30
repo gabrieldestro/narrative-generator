@@ -1,3 +1,4 @@
+import { MovementDeltaSchema } from "@narrative/contracts";
 import type { GameState, MovementDelta } from "../../../domain/types.js";
 import type { LlmClient } from "../../shared/LlmClient.js";
 import type { IStructuredResolver } from "../../shared/StructuredResolver.js";
@@ -52,6 +53,8 @@ export class MovementService extends ExtractorBase<MovementDelta> {
       human: movementHumanPrompt(state, stepNarration),
       schemaSpec: this.formatSpec,
       validate: validateMovementDelta,
+      zodSchema: MovementDeltaSchema,
+      schemaName: 'movement_delta',
       compact: true,
     });
     if (!healed) return {};

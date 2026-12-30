@@ -1,8 +1,1 @@
-export type ConceptType = 'item' | 'faction' | 'state' | 'region' | 'place' | 'custom';
-
-export interface WorldConcept {
-  id: string;
-  type: ConceptType;
-  name: string;
-  description: string;
-}
+export type { ConceptType, WorldConcept } from '@narrative/contracts';

@@ -1,10 +1,20 @@
-export type NarrationSize = 'concise' | 'balanced' | 'descriptive';
+import type {
+  LlmRole,
+  ModelProfile,
+  ModelProfiles,
+  NarrationSize,
+  NarrationSizePrompts,
+  StructuredMode,
+} from '@narrative/contracts';
 
-export interface NarrationSizePrompts {
-  concise: string;
-  balanced: string;
-  descriptive: string;
-}
+export type {
+  LlmRole,
+  ModelProfile,
+  ModelProfiles,
+  NarrationSize,
+  NarrationSizePrompts,
+  StructuredMode,
+};
 
 export interface GameSettings {
   memoryWindowSize: number;
@@ -16,6 +26,7 @@ export interface GameSettings {
   // Self-healing do motor (retries em erros de LLM)
   maxHealRetries: number;
   jsonRepairMaxInputChars: number;
+  structuredMode?: StructuredMode;
 
   // Conexão LLM
   apiUrl: string;
@@ -23,6 +34,8 @@ export interface GameSettings {
   apiToken: string;
   /** Quando false (padrão), o apiToken fica apenas em sessionStorage. */
   rememberApiToken: boolean;
+  /** Perfis opcionais de modelo por papel (Model Tiering). */
+  modelProfiles?: ModelProfiles;
 }
 
 export const DEFAULT_GAME_SETTINGS: GameSettings = {
@@ -33,6 +46,7 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   narrationSize: 'balanced',
   maxHealRetries: 2,
   jsonRepairMaxInputChars: 4000,
+  structuredMode: 'json-schema',
   apiUrl: 'http://localhost:1234/v1',
   model: 'gemma-4b',
   apiToken: '',
